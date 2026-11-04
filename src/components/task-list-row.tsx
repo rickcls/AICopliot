@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   CalendarClock,
+  ChevronRight,
   GitBranch,
   GripVertical,
   PanelRight,
@@ -24,6 +25,7 @@ import {
   type TaskPriority,
   type TaskRow,
 } from "@/components/task-types";
+import { displayStatusLabel } from "@/lib/i18n/status-labels";
 import { cn, formatDay } from "@/lib/utils";
 
 export type ListEditField =
@@ -34,10 +36,9 @@ export type ListEditField =
   | "estimatedHours";
 
 /**
- * One list row. Double-click a value cell to edit it in place (auto-saves).
- * Opening the detail panel is a separate control — never bound to the same
- * click target as edit, because a delayed single-click open always races a
- * double-click and steals it.
+ * One list row. A click on the name opens the detail panel. A second click
+ * quickly after edits the name in place, so double-click still works and does
+ * not race the panel open. Other cells stay double-click to edit.
  */
 export function TaskListRow({
   task,
@@ -47,6 +48,10 @@ export function TaskListRow({
   selectedCount,
   dragging,
   busy,
+  nested = false,
+  subtaskCount = 0,
+  expanded = false,
+  onToggleSubtasks,
   onToggleSelect,
   onOpen,
   onTaskChange,
@@ -61,6 +66,11 @@ export function TaskListRow({
   selectedCount: number;
   dragging: boolean;
   busy: boolean;
+  /** Indented under the task it belongs to. */
+  nested?: boolean;
+  subtaskCount?: number;
+  expanded?: boolean;
+  onToggleSubtasks?: () => void;
   onToggleSelect: (shiftKey: boolean) => void;
   onOpen: () => void;
   onTaskChange: (task: TaskRow) => void;
@@ -75,6 +85,7 @@ export function TaskListRow({
     task.estimatedHours === null ? "" : String(task.estimatedHours),
   );
   const titleRef = useRef<HTMLInputElement>(null);
+  const openTimer = useRef<number | null>(null);
   const estimateRef = useRef<HTMLInputElement>(null);
 
   const overdue = isTaskOverdue(task, todayIso);
@@ -88,6 +99,13 @@ export function TaskListRow({
     if (editing === "estimatedHours") estimateRef.current?.focus();
   }, [editing]);
 
+  useEffect(
+    () => () => {
+      if (openTimer.current !== null) window.clearTimeout(openTimer.current);
+    },
+    [],
+  );
+
   function beginEdit(field: ListEditField) {
     if (disabled) return;
     if (field === "title") setTitleDraft(task.title);
@@ -97,6 +115,21 @@ export function TaskListRow({
       );
     }
     setEditing(field);
+  }
+
+  /** One click opens the panel. A second click before that fires edits the name. */
+  function onTitleClick() {
+    if (disabled || editing === "title") return;
+    if (openTimer.current !== null) {
+      window.clearTimeout(openTimer.current);
+      openTimer.current = null;
+      beginEdit("title");
+      return;
+    }
+    openTimer.current = window.setTimeout(() => {
+      openTimer.current = null;
+      onOpen();
+    }, 250);
   }
 
   async function save(patch: Partial<TaskDraft>) {
@@ -226,9 +259,40 @@ export function TaskListRow({
         scope="row"
         className="px-2 py-2.5 text-left font-normal"
         title={t("tasks.row.doubleClick")}
-        onDoubleClick={() => beginEdit("title")}
+        onDoubleClick={() => {
+          if (openTimer.current !== null) {
+            window.clearTimeout(openTimer.current);
+            openTimer.current = null;
+          }
+          beginEdit("title");
+        }}
       >
-        <span className="flex items-center gap-2.5">
+        <span className={cn("flex items-center gap-2.5", nested && "pl-6")}>
+          {!nested && subtaskCount > 0 ? (
+            <button
+              type="button"
+              aria-expanded={expanded}
+              aria-label={
+                expanded
+                  ? t("tasks.subtasks.hide", { title: task.title })
+                  : t("tasks.subtasks.show", { title: task.title, count: subtaskCount })
+              }
+              onClick={onToggleSubtasks}
+              onDoubleClick={(event) => event.stopPropagation()}
+              className={cn(
+                "inline-flex h-7 shrink-0 items-center gap-0.5 rounded-md px-1 text-sand-400 hover:bg-sand-200/80 hover:text-sand-700",
+                FOCUS_RING,
+              )}
+            >
+              <ChevronRight
+                aria-hidden
+                className={cn("size-3.5 transition-transform", expanded && "rotate-90")}
+              />
+              <span className="text-xs tabular-nums text-sand-500">{subtaskCount}</span>
+            </button>
+          ) : nested ? null : (
+            <span className="inline-block h-7 w-11 shrink-0" aria-hidden />
+          )}
           <span
             aria-hidden
             className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[rowTone])}
@@ -249,9 +313,16 @@ export function TaskListRow({
               />
             ) : (
               <>
-                <span className="block truncate font-medium text-sand-900">
+                <button
+                  type="button"
+                  onClick={onTitleClick}
+                  className={cn(
+                    "block w-full truncate rounded text-left font-medium text-sand-900 underline-offset-2 hover:underline",
+                    FOCUS_RING,
+                  )}
+                >
                   {task.title}
-                </span>
+                </button>
                 {task.description ? (
                   <span className="mt-0.5 block truncate text-xs text-sand-500">
                     {task.description}
@@ -260,6 +331,11 @@ export function TaskListRow({
               </>
             )}
           </span>
+          {nested && editing !== "title" ? (
+            <span className="shrink-0 text-xs text-sand-500">
+              {displayStatusLabel(task.status, t)}
+            </span>
+          ) : null}
           {editing !== "title" ? (
             <button
               type="button"

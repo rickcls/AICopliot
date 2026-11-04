@@ -22,10 +22,8 @@ import { LocaleSwitcher } from "@/components/locale-switcher";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { ProjectMark } from "@/components/project-mark";
 import { Avatar, FOCUS_RING } from "@/components/ui";
-import {
-  WorkspaceSwitcher,
-  type WorkspaceOption,
-} from "@/components/workspace-switcher";
+import { WorkspaceMenu } from "@/components/workspace-controls";
+import type { WorkspaceOption } from "@/components/workspace-switcher";
 
 /**
  * Primary navigation. Always visible — never behind a toggle.
@@ -127,15 +125,18 @@ export function AppSidebar({
   userName,
   userEmail,
   isAdmin,
+  isOwner,
 }: {
   projects: SidebarProject[];
   workspaceId: string;
   workspaceName: string;
-  /** Every workspace the viewer belongs to; a switcher appears with two or more. */
+  /** Every workspace the viewer belongs to. The name is always a menu. */
   workspaces: WorkspaceOption[];
   userName: string | null;
   userEmail: string;
   isAdmin: boolean;
+  /** Owner of the current workspace. Delete is offered only to them. */
+  isOwner: boolean;
 }) {
   const t = useT();
   const pathname = usePathname();
@@ -248,13 +249,12 @@ export function AppSidebar({
           <div className="flex items-center gap-2.5 px-1">
             <Avatar name={userName} email={userEmail} className="size-8 text-xs" />
             <div className="min-w-0 flex-1">
-              {workspaces.length > 1 ? (
-                <WorkspaceSwitcher current={workspaceId} workspaces={workspaces} />
-              ) : (
-                <p className="truncate text-sm font-medium text-sand-900">
-                  {workspaceName}
-                </p>
-              )}
+              <WorkspaceMenu
+                currentId={workspaceId}
+                currentName={workspaceName}
+                workspaces={workspaces}
+                isOwner={isOwner}
+              />
               <p className="truncate text-xs text-sand-500">{userName ?? userEmail}</p>
             </div>
           </div>

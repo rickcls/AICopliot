@@ -193,7 +193,11 @@ describe("createTasksFromSteps", () => {
     expect(tasks).toEqual([{ id: "task-new" }]);
     const [workspaceId, projectId, input] = writes.prepareTaskCreate.mock.calls[0];
     expect([workspaceId, projectId]).toEqual(["ws-1", "p1"]);
-    expect(input).toMatchObject({ title: "Call the vendor.", assigneeId: "u-1" });
+    expect(input).toMatchObject({
+      title: "Call the vendor.",
+      assigneeId: "u-1",
+      parentTaskId: "t1",
+    });
     expect(input.description.startsWith("[AI suggestion] Call the vendor.")).toBe(true);
     expect(tx.taskSuggestion.updateMany).toHaveBeenCalledWith({
       where: { id: "sug-1", userId: "u-1", NOT: { createdSteps: { has: 1 } } },
@@ -209,6 +213,7 @@ describe("createTasksFromSteps", () => {
     const input = writes.prepareTaskCreate.mock.calls[0][2];
     expect(input).toMatchObject({
       milestoneId: "m1",
+      parentTaskId: "t1",
       documentIds: ["doc-1"],
       citations: [{ chunkId: "c1", quote: "Budget needs finance sign-off." }],
     });

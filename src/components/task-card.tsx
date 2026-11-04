@@ -48,7 +48,9 @@ export function TaskCard({
   todayIso,
   dragging,
   busy,
+  subtasks = [],
   onOpen,
+  onOpenSubtask,
   onDragStart,
   onDragEnd,
 }: {
@@ -56,7 +58,10 @@ export function TaskCard({
   todayIso: string;
   dragging: boolean;
   busy: boolean;
+  /** Smaller tasks that belong to this one. Shown on the card, not as their own cards. */
+  subtasks?: TaskRow[];
   onOpen: () => void;
+  onOpenSubtask?: (taskId: string) => void;
   onDragStart: () => void;
   onDragEnd: () => void;
 }) {
@@ -140,6 +145,32 @@ export function TaskCard({
             </Fact>
           ) : null}
         </div>
+        {subtasks.length > 0 ? (
+          <ul className="mt-2 space-y-0.5 border-t border-sand-100 pt-2">
+            {subtasks.map((subtask) => (
+              <li key={subtask.id}>
+                <button
+                  type="button"
+                  onMouseDown={(event) => event.stopPropagation()}
+                  onClick={() => onOpenSubtask?.(subtask.id)}
+                  className={cn(
+                    "flex w-full min-w-0 items-center gap-1.5 rounded py-0.5 text-left text-xs text-sand-700 hover:text-sand-900",
+                    FOCUS_RING,
+                  )}
+                >
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "size-1.5 shrink-0 rounded-full",
+                      subtask.status.category === "done" ? "bg-emerald-500" : "bg-amber-500",
+                    )}
+                  />
+                  <span className="truncate">{subtask.title}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
       </div>
     </article>
   );

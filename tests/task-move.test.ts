@@ -141,6 +141,22 @@ describe("moveTasks", () => {
     expect(tx.requirementLink.deleteMany).toHaveBeenCalledWith({
       where: { workspaceId: "ws-1", taskId: { in: ["parent", "child"] } },
     });
+    expect(tx.task.updateMany).toHaveBeenCalledWith({
+      where: {
+        workspaceId: "ws-1",
+        id: { in: ["parent", "child"] },
+        parentTaskId: { notIn: ["parent", "child"] },
+      },
+      data: { parentTaskId: null },
+    });
+    expect(tx.task.updateMany).toHaveBeenCalledWith({
+      where: {
+        workspaceId: "ws-1",
+        parentTaskId: { in: ["parent", "child"] },
+        id: { notIn: ["parent", "child"] },
+      },
+      data: { parentTaskId: null },
+    });
   });
 
   it("leaves the documents filed where they are, and the task's links to them", async () => {

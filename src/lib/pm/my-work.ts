@@ -46,6 +46,7 @@ export async function getMyOpenTasks(workspaceId: string, userId: string) {
       updatedAt: true,
       status: { select: { key: true, label: true, category: true } },
       project: { select: { id: true, name: true } },
+      parent: { select: { title: true } },
       // For the needs-an-update rule: the newest comment by anyone, and this
       // person's own snooze (another member's snooze is theirs alone).
       comments: { orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true } },

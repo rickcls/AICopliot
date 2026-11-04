@@ -88,6 +88,10 @@ export default async function AppLayout({
             userName={user.name}
             userEmail={user.email}
             isAdmin={workspace.role === "admin"}
+            isOwner={memberships.some(
+              (membership) =>
+                membership.id === workspace.workspaceId && membership.ownerId === user.id,
+            )}
           />
           <main
             id="main"

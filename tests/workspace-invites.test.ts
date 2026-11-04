@@ -150,10 +150,10 @@ describe("createInviteSchema", () => {
 // --- Service ----------------------------------------------------------------
 
 const tx = {
-  workspace: { create: vi.fn() },
+  workspace: { create: vi.fn(), deleteMany: vi.fn() },
   workspaceInvite: { updateMany: vi.fn(), create: vi.fn() },
   workspaceMember: { create: vi.fn() },
-  user: { update: vi.fn() },
+  user: { update: vi.fn(), updateMany: vi.fn() },
 };
 const mockPrisma = {
   workspaceInvite: {
@@ -170,8 +170,10 @@ const mockPrisma = {
     update: vi.fn(),
     delete: vi.fn(),
   },
-  workspace: { findUniqueOrThrow: vi.fn() },
-  project: { updateMany: vi.fn() },
+  workspace: { findUniqueOrThrow: vi.fn(), findFirst: vi.fn(), updateMany: vi.fn() },
+  project: { updateMany: vi.fn(), count: vi.fn() },
+  task: { count: vi.fn() },
+  document: { findMany: vi.fn(), count: vi.fn() },
   user: { update: vi.fn(), updateMany: vi.fn() },
   $transaction: vi.fn(async (arg: unknown) =>
     typeof arg === "function" ? (arg as (t: typeof tx) => unknown)(tx) : arg,
@@ -249,6 +251,175 @@ describe("createWorkspaceInvite", () => {
       service.WorkspaceNameTakenError,
     );
     expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe("renameWorkspace", () => {
+  it("lets an admin rename, and does not switch workspace", async () => {
+    mockPrisma.workspace.findFirst.mockResolvedValue({ name: "Ops" });
+    mockPrisma.workspaceMember.findFirst.mockResolvedValue(null);
+    mockPrisma.workspace.updateMany.mockResolvedValue({ count: 1 });
+
+    await expect(service.renameWorkspace(adminAccess, "  Client  ")).resolves.toEqual({
+      id: "ws-1",
+      name: "Client",
+    });
+    expect(mockPrisma.workspace.updateMany).toHaveBeenCalledWith({
+      where: { id: "ws-1" },
+      data: { name: "Client" },
+    });
+    expect(mockPrisma.workspaceMember.findFirst.mock.calls[0][0].where).toMatchObject({
+      workspaceId: { not: "ws-1" },
+      workspace: { name: "Client" },
+    });
+    expect(mockPrisma.user.update).not.toHaveBeenCalled();
+  });
+
+  it("leaves the name alone when it has not changed", async () => {
+    mockPrisma.workspace.findFirst.mockResolvedValue({ name: "Ops" });
+
+    await expect(service.renameWorkspace(adminAccess, "Ops")).resolves.toEqual({
+      id: "ws-1",
+      name: "Ops",
+    });
+    expect(mockPrisma.workspace.updateMany).not.toHaveBeenCalled();
+    expect(mockPrisma.workspaceMember.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("refuses a name someone in the workspace already uses elsewhere", async () => {
+    mockPrisma.workspace.findFirst.mockResolvedValue({ name: "Ops" });
+    mockPrisma.workspaceMember.findFirst.mockResolvedValue({ workspaceId: "ws-other" });
+
+    await expect(service.renameWorkspace(adminAccess, "Client")).rejects.toBeInstanceOf(
+      service.WorkspaceNameTakenError,
+    );
+    expect(mockPrisma.workspace.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("refuses a member with 403", async () => {
+    await expect(service.renameWorkspace(memberAccess, "Client")).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(mockPrisma.workspace.findFirst).not.toHaveBeenCalled();
+  });
+});
+
+describe("createOwnedWorkspace", () => {
+  it("creates a workspace the caller owns and switches them into it", async () => {
+    mockPrisma.workspaceMember.findFirst.mockResolvedValue(null);
+    tx.workspace.create.mockResolvedValue({ id: "ws-new", name: "Client" });
+
+    await expect(service.createOwnedWorkspace("u-admin", "  Client  ")).resolves.toEqual({
+      id: "ws-new",
+      name: "Client",
+    });
+
+    expect(tx.workspace.create.mock.calls[0][0].data).toMatchObject({
+      name: "Client",
+      ownerId: "u-admin",
+      members: { create: { userId: "u-admin", role: "admin" } },
+    });
+    expect(tx.user.update).toHaveBeenCalledWith({
+      where: { id: "u-admin" },
+      data: { activeWorkspaceId: "ws-new" },
+    });
+  });
+
+  it("refuses a name the caller already has, and writes nothing", async () => {
+    mockPrisma.workspaceMember.findFirst.mockResolvedValue({ workspaceId: "ws-1" });
+
+    await expect(service.createOwnedWorkspace("u-admin", "Ops")).rejects.toBeInstanceOf(
+      service.WorkspaceNameTakenError,
+    );
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe("deleteWorkspace", () => {
+  const deleteFiles = vi.fn(async () => undefined);
+
+  it("refuses anyone who is not the owner", async () => {
+    mockPrisma.workspace.findFirst.mockResolvedValue({ name: "Ops", ownerId: "u-admin" });
+
+    await expect(service.deleteWorkspace(memberAccess, "Ops", { deleteFiles })).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(mockPrisma.document.findMany).not.toHaveBeenCalled();
+    expect(deleteFiles).not.toHaveBeenCalled();
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("refuses a name that does not match, and deletes nothing", async () => {
+    mockPrisma.workspace.findFirst.mockResolvedValue({ name: "Ops", ownerId: "u-admin" });
+
+    await expect(service.deleteWorkspace(adminAccess, "Other", { deleteFiles })).rejects.toBeInstanceOf(
+      service.WorkspaceNameMismatchError,
+    );
+    expect(mockPrisma.document.findMany).not.toHaveBeenCalled();
+    expect(deleteFiles).not.toHaveBeenCalled();
+  });
+
+  it("removes stored files, then the workspace, and moves the owner to another membership", async () => {
+    mockPrisma.workspace.findFirst.mockResolvedValue({ name: "Ops", ownerId: "u-admin" });
+    mockPrisma.document.findMany.mockResolvedValue([{ storageKey: "ws-1/doc.txt" }]);
+    mockPrisma.workspaceMember.findFirst.mockResolvedValue({ workspaceId: "ws-other" });
+    tx.workspace.deleteMany.mockResolvedValue({ count: 1 });
+
+    await expect(service.deleteWorkspace(adminAccess, " Ops ", { deleteFiles })).resolves.toEqual({
+      nextWorkspaceId: "ws-other",
+    });
+
+    expect(deleteFiles).toHaveBeenCalledWith(["ws-1/doc.txt"]);
+    expect(tx.user.updateMany).toHaveBeenCalledWith({
+      where: { id: "u-admin" },
+      data: { activeWorkspaceId: "ws-other" },
+    });
+    expect(tx.workspace.deleteMany).toHaveBeenCalledWith({
+      where: { id: "ws-1", ownerId: "u-admin" },
+    });
+  });
+
+  it("clears the active workspace when the owner has no other one", async () => {
+    mockPrisma.workspace.findFirst.mockResolvedValue({ name: "Ops", ownerId: "u-admin" });
+    mockPrisma.document.findMany.mockResolvedValue([]);
+    mockPrisma.workspaceMember.findFirst.mockResolvedValue(null);
+    tx.workspace.deleteMany.mockResolvedValue({ count: 1 });
+
+    await expect(service.deleteWorkspace(adminAccess, "Ops")).resolves.toEqual({
+      nextWorkspaceId: null,
+    });
+    expect(deleteFiles).not.toHaveBeenCalled();
+    expect(tx.user.updateMany).toHaveBeenCalledWith({
+      where: { id: "u-admin" },
+      data: { activeWorkspaceId: null },
+    });
+  });
+});
+
+describe("workspaceDeletionPreview", () => {
+  it("counts what the owner would destroy", async () => {
+    mockPrisma.workspace.findFirst.mockResolvedValue({ name: "Ops", ownerId: "u-admin" });
+    mockPrisma.project.count.mockResolvedValue(2);
+    mockPrisma.task.count.mockResolvedValue(5);
+    mockPrisma.document.count.mockResolvedValue(1);
+    mockPrisma.workspaceMember.count.mockResolvedValue(3);
+
+    await expect(service.workspaceDeletionPreview(adminAccess)).resolves.toEqual({
+      name: "Ops",
+      projects: 2,
+      tasks: 5,
+      documents: 1,
+      otherMembers: 2,
+    });
+  });
+
+  it("refuses a member", async () => {
+    mockPrisma.workspace.findFirst.mockResolvedValue({ name: "Ops", ownerId: "u-admin" });
+
+    await expect(service.workspaceDeletionPreview(memberAccess)).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(mockPrisma.project.count).not.toHaveBeenCalled();
   });
 });
 

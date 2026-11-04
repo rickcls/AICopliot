@@ -1,12 +1,13 @@
 import { ConnectedAccounts } from "@/components/connected-accounts";
 import { MembersPanel } from "@/components/members-panel";
 import { SettingsPanel } from "@/components/settings-panel";
-import { requireWorkspace, getUserPreferences } from "@/lib/auth-guard";
+import { getUserPreferences, listMemberships, requireWorkspace } from "@/lib/auth-guard";
 import { getLocale, getT } from "@/lib/i18n/server";
 import { getGmailStatus } from "@/lib/gmail/service";
 import { getOutlookStatus } from "@/lib/outlook/service";
 import { DEFAULT_TIME_ZONE } from "@/lib/time";
 import { listMembers, listPendingInvites } from "@/lib/workspace/service";
+import { WorkspaceSection } from "@/components/workspace-controls";
 import { PageHeader } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +27,7 @@ function timeZoneOptions(current: string): string[] {
 export default async function SettingsPage() {
   const access = await requireWorkspace();
   const { userId, workspaceId, workspaceName, role } = access;
-  const [t, locale, preferences, members, invites, gmail, outlook] = await Promise.all([
+  const [t, locale, preferences, members, invites, gmail, outlook, memberships] = await Promise.all([
     getT(),
     getLocale(),
     getUserPreferences(userId),
@@ -34,17 +35,29 @@ export default async function SettingsPage() {
     role === "admin" ? listPendingInvites(access) : Promise.resolve([]),
     getGmailStatus(userId),
     getOutlookStatus(userId),
+    listMemberships(userId),
   ]);
   const timeZone = preferences?.timeZone ?? DEFAULT_TIME_ZONE;
 
   return (
     <div className="mx-auto max-w-2xl">
       <PageHeader title={t("settings.title")} lead={t("settings.lead")} />
-      <SettingsPanel
-        locale={locale}
-        timeZone={timeZone}
-        timeZones={timeZoneOptions(timeZone)}
+      <WorkspaceSection
+        name={workspaceName}
+        currentId={workspaceId}
+        workspaces={memberships}
+        isAdmin={role === "admin"}
+        isOwner={memberships.some(
+          (membership) => membership.id === workspaceId && membership.ownerId === userId,
+        )}
       />
+      <div className="mt-10">
+        <SettingsPanel
+          locale={locale}
+          timeZone={timeZone}
+          timeZones={timeZoneOptions(timeZone)}
+        />
+      </div>
       <div className="mt-10">
         <ConnectedAccounts gmail={gmail} outlook={outlook} />
       </div>

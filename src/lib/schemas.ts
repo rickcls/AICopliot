@@ -335,6 +335,11 @@ const taskFields = {
   startDate: optionalDate,
   dueDate: optionalDate,
   /**
+   * The task this one belongs to. Null clears it. Omitted leaves it alone.
+   * One level only — enforced when the task is written, not by this schema.
+   */
+  parentTaskId: z.string().trim().min(1).nullable().optional(),
+  /**
    * Project documents the task works from. On create they are linked; on
    * update the list *replaces* the linked set, so omitting it leaves the links
    * alone and `[]` clears them.
@@ -587,6 +592,19 @@ export const workspaceRoleSchema = z.enum(["admin", "member"]);
 
 export const switchWorkspaceSchema = z.object({
   workspaceId: z.string().trim().min(1),
+});
+
+/** An admin renames the workspace everyone in it sees. */
+export const renameWorkspaceSchema = z.object({
+  name: z.string().trim().min(1, "Workspace name is required").max(120),
+});
+
+/** Creating a workspace the caller will own. Same shape as a rename. */
+export const createWorkspaceSchema = renameWorkspaceSchema;
+
+/** The owner types the current name. A mismatch deletes nothing. */
+export const deleteWorkspaceSchema = z.object({
+  name: z.string().trim().min(1).max(120),
 });
 
 /**

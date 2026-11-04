@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronRight,
   Columns3,
@@ -32,6 +32,7 @@ import { TaskForm, type TaskDraft, emptyDraft } from "@/components/task-form";
 import type { FillSummary } from "@/components/task-fill-client";
 import { TaskFilterBar } from "@/components/task-filter-bar";
 import { TaskListRow } from "@/components/task-list-row";
+import { nestSubtasks } from "@/lib/pm/subtasks";
 import {
   STATUS_DOT,
   STATUS_PILL,
@@ -152,6 +153,9 @@ export function TaskBoard({
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(
     () => new Set(),
   );
+  const [expandedParents, setExpandedParents] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [statusesOpen, setStatusesOpen] = useState(false);
   const [newStatusLabel, setNewStatusLabel] = useState("");
   const [newStatusCategory, setNewStatusCategory] =
@@ -211,19 +215,30 @@ export function TaskBoard({
     ]),
   ) as Record<TaskQuickFilter, number>;
 
-  const filteredTasks =
-    statusFilter === "all"
-      ? matchingTasks
-      : matchingTasks.filter((task) => task.statusId === statusFilter);
-
+  const nestedTasks = nestSubtasks(matchingTasks);
   const taskGroups = (
     statusFilter === "all"
       ? statuses
       : statuses.filter((status) => status.id === statusFilter)
-  ).map((status) => ({
-    status,
-    tasks: filteredTasks.filter((task) => task.statusId === status.id),
-  }));
+  ).map((status) => {
+    const parents = nestedTasks.filter((task) => task.statusId === status.id);
+    if (statusFilter === "all") return { status, tasks: parents };
+    // A status filter that hides the parent would hide its subtasks with it.
+    // Those that match the filter are shown on their own.
+    const shown = new Set(parents.flatMap((parent) => [parent.id, ...parent.subtasks.map((child) => child.id)]));
+    const promoted = matchingTasks
+      .filter((task) => task.statusId === status.id && !shown.has(task.id))
+      .map((task) => ({ ...task, subtasks: [] }));
+    return { status, tasks: [...parents, ...promoted] };
+  });
+
+  function toggleParent(taskId: string) {
+    setExpandedParents((previous) => {
+      const next = new Set(previous);
+      if (!next.delete(taskId)) next.add(taskId);
+      return next;
+    });
+  }
 
   function toggleGroup(statusId: string) {
     setCollapsedGroups((previous) => {
@@ -915,7 +930,7 @@ export function TaskBoard({
           )}
         >
           {statuses.map((status) => {
-            const columnTasks = matchingTasks.filter(
+            const columnTasks = nestedTasks.filter(
               (task) => task.statusId === status.id,
             );
             const isTarget = dragOverStatusId === status.id;
@@ -951,10 +966,12 @@ export function TaskBoard({
                     <TaskCard
                       key={task.id}
                       task={task}
+                      subtasks={task.subtasks}
                       todayIso={nowIso}
                       dragging={draggingIds.includes(task.id)}
                       busy={busyIds.has(task.id)}
                       onOpen={() => setOpenTaskId(task.id)}
+                      onOpenSubtask={setOpenTaskId}
                       onDragStart={() => setDraggingIds([task.id])}
                       onDragEnd={() => {
                         setDraggingIds([]);
@@ -1209,8 +1226,8 @@ export function TaskBoard({
                       {collapsed
                         ? null
                         : group.tasks.map((task) => (
+                            <Fragment key={task.id}>
                             <TaskListRow
-                              key={task.id}
                               task={task}
                               todayIso={nowIso}
                               members={members}
@@ -1218,6 +1235,9 @@ export function TaskBoard({
                               selectedCount={selectedIds.size}
                               dragging={draggingIds.includes(task.id)}
                               busy={busyIds.has(task.id)}
+                              subtaskCount={task.subtasks.length}
+                              expanded={expandedParents.has(task.id)}
+                              onToggleSubtasks={() => toggleParent(task.id)}
                               onToggleSelect={(shiftKey) =>
                                 toggleSelect(task.id, shiftKey)
                               }
@@ -1243,6 +1263,38 @@ export function TaskBoard({
                                 setDragOverStatusId(null);
                               }}
                             />
+                            {expandedParents.has(task.id)
+                              ? task.subtasks.map((child) => (
+                                  <TaskListRow
+                                    key={child.id}
+                                    task={child}
+                                    todayIso={nowIso}
+                                    members={members}
+                                    selected={selectedIds.has(child.id)}
+                                    selectedCount={selectedIds.size}
+                                    dragging={draggingIds.includes(child.id)}
+                                    busy={busyIds.has(child.id)}
+                                    nested
+                                    onToggleSelect={(shiftKey) =>
+                                      toggleSelect(child.id, shiftKey)
+                                    }
+                                    onOpen={() => setOpenTaskId(child.id)}
+                                    onTaskChange={upsert}
+                                    onError={setError}
+                                    onDragStart={(event) => {
+                                      event.stopPropagation();
+                                      event.dataTransfer.effectAllowed = "move";
+                                      event.dataTransfer.setData("text/plain", child.id);
+                                      setDraggingIds([child.id]);
+                                    }}
+                                    onDragEnd={() => {
+                                      setDraggingIds([]);
+                                      setDragOverStatusId(null);
+                                    }}
+                                  />
+                                ))
+                              : null}
+                            </Fragment>
                           ))}
 
                       {!collapsed && group.tasks.length === 0 ? (

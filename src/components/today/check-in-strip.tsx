@@ -11,12 +11,12 @@ import { cn } from "@/lib/utils";
 export type CheckInAction = "done" | "progress" | "blocked" | "snooze";
 
 /**
- * Saying where a task stands: an optional note and an answer. The first answer
- * says outright that it moves the task to Done ("Mark task as done"), because
- * a bare "Done" was read as "finished updating". Shared by a Today
- * row and a day-plan item, so both write through the same check-in route —
- * which uses the board's own write path — and the page then re-renders from
- * the server, so buckets, counts and the plan's ticks stay one source of truth.
+ * A progress note, or where the task stands. Completing the task is its own
+ * button ("Complete this task") and its own toast, with Undo — the same words
+ * as the row's tick — so it is not read as finishing a note. A note, "still
+ * working", or "blocked" toasts that the progress was written down.
+ * Shared by a Today row and a day-plan item, so both write through the same
+ * check-in route and the page re-renders from the server.
  */
 export function CheckInStrip({
   id,
@@ -39,6 +39,24 @@ export function CheckInStrip({
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<CheckInAction | null>(null);
 
+  async function undo(statusId: string) {
+    try {
+      const response = await fetch(`/api/tasks/${taskId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ statusId }),
+      });
+      if (!response.ok) {
+        toast.error(t("checkIn.undoFailed"));
+        return;
+      }
+      toast.success(t("checkIn.restored"));
+      router.refresh();
+    } catch {
+      toast.error(t("common.couldNotReach"));
+    }
+  }
+
   async function report(action: CheckInAction) {
     setBusy(action);
     try {
@@ -55,7 +73,16 @@ export function CheckInStrip({
         toast.error(t("checkIn.failed"), data.error);
         return;
       }
-      toast.success(action === "snooze" ? t("checkIn.snoozed") : t("checkIn.saved"));
+      if (action === "done") {
+        const previous: string | null = data.previousStatusId ?? null;
+        toast.success(
+          t("checkIn.markedDone"),
+          undefined,
+          previous ? { label: t("checkIn.undo"), onClick: () => void undo(previous) } : undefined,
+        );
+      } else {
+        toast.success(action === "snooze" ? t("checkIn.snoozed") : t("checkIn.saved"));
+      }
       setNote("");
       onSaved(action);
       router.refresh();

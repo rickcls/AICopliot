@@ -263,11 +263,12 @@ export async function listMemberships(userId: string) {
   const memberships = await prisma.workspaceMember.findMany({
     where: { userId },
     orderBy: { createdAt: "asc" },
-    select: { role: true, workspace: { select: { id: true, name: true } } },
+    select: { role: true, workspace: { select: { id: true, name: true, ownerId: true } } },
   });
   return memberships.map((membership) => ({
     id: membership.workspace.id,
     name: membership.workspace.name,
     role: membership.role,
+    ownerId: membership.workspace.ownerId,
   }));
 }

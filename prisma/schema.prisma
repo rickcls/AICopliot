@@ -633,6 +633,9 @@ model Task {
   /// When someone last said "still working on it" from Today. Setting it also
   /// moves updatedAt, which is what takes the task off the needs-an-update list.
   checkedInAt      DateTime?
+  /// The task this one belongs to. One level only: a subtask has no subtasks
+  /// of its own. Deleting the parent leaves these tasks in the project.
+  parentTaskId     String?
   source           RecordSource     @default(manual)
   generationStatus GenerationStatus @default(not_applicable)
   generationRunId  String?
@@ -649,6 +652,8 @@ model Task {
   milestone     Milestone?        @relation("TaskMilestone", fields: [milestoneId], references: [id], onDelete: SetNull)
   generationRun GenerationRun?    @relation(fields: [generationRunId], references: [id], onDelete: SetNull)
   reviewedBy    User?             @relation("TaskReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  parent        Task?             @relation("TaskSubtasks", fields: [parentTaskId], references: [id], onDelete: SetNull)
+  subtasks      Task[]            @relation("TaskSubtasks")
 
   dependencies     TaskDependency[]   @relation("DependentTask")
   dependents       TaskDependency[]   @relation("DependencyTask")
@@ -679,6 +684,7 @@ model Task {
   @@index([reviewedById])
   @@index([assigneeId])
   @@index([statusId])
+  @@index([parentTaskId])
 }
 
 /// Human discussion on a task.

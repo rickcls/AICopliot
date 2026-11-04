@@ -2,9 +2,8 @@
 
 import { useState } from "react";
 import { useT } from "@/components/i18n-provider";
-import { Badge, Select } from "@/components/ui";
+import { Select } from "@/components/ui";
 import type { TaskRow } from "@/components/task-types";
-import { documentName } from "@/lib/documents/name";
 
 /**
  * Dependency editor for one task card.
@@ -33,6 +32,13 @@ export function TaskDependencies({
   const [busy, setBusy] = useState(false);
   const t = useT();
 
+  const subtaskIds = new Set(
+    allTasks.filter((other) => other.parentTaskId === task.id).map((other) => other.id),
+  );
+  // A step that belongs to this task is listed under Subtasks, not here again.
+  const blockers = task.dependencies.filter(
+    (dependency) => !subtaskIds.has(dependency.dependsOnTaskId),
+  );
   const neededFor = allTasks.filter((other) =>
     other.dependencies.some((dependency) => dependency.dependsOnTaskId === task.id),
   );
@@ -64,6 +70,38 @@ export function TaskDependencies({
     }
   }
 
+  async function nestUnderThisTask(dependsOnTaskId: string) {
+    const child = allTasks.find((other) => other.id === dependsOnTaskId);
+    if (!child || task.parentTaskId || child.parentTaskId) return;
+    if (allTasks.some((other) => other.parentTaskId === child.id)) return;
+    setBusy(true);
+    onError(null);
+    try {
+      const response = await fetch(`/api/tasks/${child.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ parentTaskId: task.id }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        onError(data.error ?? t("tasks.subtasks.nestFailed"));
+        return;
+      }
+      onChange(data.task);
+    } catch {
+      onError(t("common.couldNotReach"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function canNest(dependsOnTaskId: string) {
+    if (task.parentTaskId) return false;
+    const child = allTasks.find((other) => other.id === dependsOnTaskId);
+    if (!child || child.parentTaskId) return false;
+    return !allTasks.some((other) => other.parentTaskId === child.id);
+  }
+
   async function removeDependency(dependencyId: string) {
     setBusy(true);
     onError(null);
@@ -90,41 +128,46 @@ export function TaskDependencies({
 
   return (
     <div>
-      {task.dependencies.length === 0 ? (
+      {blockers.length === 0 ? (
         <p className="text-xs text-sand-500">{t("tasks.dependencies.none")}</p>
       ) : (
         <ul className="space-y-1">
-          {task.dependencies.map((dependency) => (
+          {blockers.map((dependency) => (
             <li
               key={dependency.id}
-              className="rounded-lg border border-sand-200 px-2.5 py-2 text-xs"
+              className="flex items-center justify-between gap-2 text-xs"
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <span
-                    aria-hidden
-                    className={
-                      dependency.dependsOnTask.status.category === "done"
-                        ? "size-1.5 shrink-0 rounded-full bg-emerald-500"
-                        : "size-1.5 shrink-0 rounded-full bg-amber-500"
-                    }
-                  />
-                  <button
-                    type="button"
-                    className="truncate text-left hover:underline"
-                    onClick={() => onOpenTask(dependency.dependsOnTaskId)}
-                  >
-                    {dependency.dependsOnTask.title}
-                  </button>
-                  {dependency.source === "ai_suggested" ? (
-                    <Badge tone="info" className="shrink-0">
-                      {t("tasks.fields.aiSuggested")}
-                    </Badge>
-                  ) : null}
-                </span>
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span
+                  aria-hidden
+                  className={
+                    dependency.dependsOnTask.status.category === "done"
+                      ? "size-1.5 shrink-0 rounded-full bg-emerald-500"
+                      : "size-1.5 shrink-0 rounded-full bg-amber-500"
+                  }
+                />
                 <button
                   type="button"
-                  className="shrink-0 text-sand-500 hover:text-red-700 disabled:opacity-50"
+                  className="truncate text-left hover:underline"
+                  onClick={() => onOpenTask(dependency.dependsOnTaskId)}
+                >
+                  {dependency.dependsOnTask.title}
+                </button>
+              </span>
+              <span className="flex shrink-0 items-center gap-2">
+                {canNest(dependency.dependsOnTaskId) ? (
+                  <button
+                    type="button"
+                    className="text-sand-500 hover:text-sand-900 disabled:opacity-50"
+                    disabled={busy}
+                    onClick={() => void nestUnderThisTask(dependency.dependsOnTaskId)}
+                  >
+                    {t("tasks.dependencies.nestUnder")}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="text-sand-500 hover:text-red-700 disabled:opacity-50"
                   disabled={busy}
                   onClick={() => void removeDependency(dependency.id)}
                   aria-label={t("tasks.dependencies.removeLabel", {
@@ -133,30 +176,7 @@ export function TaskDependencies({
                 >
                   {t("common.remove")}
                 </button>
-              </div>
-              {dependency.citations.length > 0 ? (
-                <ul className="mt-2 space-y-1.5 border-t border-sand-100 pt-2">
-                  {dependency.citations.map((citation) => (
-                    <li key={citation.id} className="text-sand-600">
-                      <a
-                        href={`/documents/${citation.chunk.document.id}`}
-                        className="font-medium text-sand-700 underline hover:text-sand-900"
-                      >
-                        {documentName(citation.chunk.document)}
-                        {citation.chunk.pageNumber !== null
-                          ? ` · ${t("common.page", { page: citation.chunk.pageNumber })}`
-                          : ""}
-                        {citation.chunk.sectionTitle
-                          ? ` · ${citation.chunk.sectionTitle}`
-                          : ""}
-                      </a>
-                      {citation.excerpt ? (
-                        <p className="mt-0.5 leading-5">“{citation.excerpt}”</p>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
+              </span>
             </li>
           ))}
         </ul>

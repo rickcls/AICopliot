@@ -12,16 +12,11 @@ import { cn } from "@/lib/utils";
  * What a Today row or a plan item ends in: a note button that opens the
  * check-in strip, and a tick.
  *
- * The tick is one click to "this task is done" — the same `done` answer the
- * strip's button gives, through the same check-in route and so the board's own
- * write path. It used to take two clicks (Update, then a button saying "Done"),
- * and that word was read as "finished updating" rather than "move this task to
- * Done". A click that moves real work needs a way back, so the toast carries an
- * Undo, which puts the task in the column it came from with the ordinary status
- * update — `previousStatusId` is what the route reports for that.
- *
- * The note button is an icon rather than the word "Update": the tick is what
- * the row is for, and the note is the quieter second thing.
+ * The tick completes the task in one click — the same `done` answer the
+ * strip's button gives, through the same check-in route. The toast says the
+ * task was completed and offers Undo, which puts it back in the column it
+ * came from. The note button only opens a progress note (or "still working"
+ * / "blocked"); it does not complete the task.
  */
 export function CheckInActions({
   taskId,

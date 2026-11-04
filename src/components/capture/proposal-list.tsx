@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  Check,
   ChevronDown,
   ChevronRight,
   Folder,
@@ -329,7 +330,9 @@ function ProposalRow({
   // default and never listed twice.
   const personalId = projects.find((project) => project.personal)?.id;
   const assignee = colleagues.find((colleague) => colleague.id === draft.assigneeId);
-  const Icon = KIND_ICON[proposal.kind];
+  const completes = proposal.kind === "update_task" && values.status === "done";
+  const Icon = completes ? Check : KIND_ICON[proposal.kind];
+  const kindLabel = completes ? t("capture.statusDone") : t(KIND_KEY[proposal.kind]);
   const decided = proposal.state !== "pending";
   const duePhrase =
     proposal.kind !== "add_note" && draft.dueDate === undefined ? proposal.payload.duePhrase : null;
@@ -365,9 +368,9 @@ function ProposalRow({
           {expanded ? <ChevronDown className="size-4" aria-hidden /> : <ChevronRight className="size-4" aria-hidden />}
           <span className="sr-only">{t("capture.edit")}</span>
         </button>
-        <span title={t(KIND_KEY[proposal.kind])} className="shrink-0 text-sand-400">
+        <span title={kindLabel} className="shrink-0 text-sand-400">
           <Icon className="size-4" aria-hidden />
-          <span className="sr-only">{t(KIND_KEY[proposal.kind])}</span>
+          <span className="sr-only">{kindLabel}</span>
         </span>
         {/* A floor on a phone: with none the title shares one line with the
             buttons and is squeezed to a single character; with one, the

@@ -108,6 +108,26 @@ export async function moveTasks(
       if (count !== 1) throw new MoveTaskError("A task was just moved or deleted", 409);
     }
 
+    // A subtask link only makes sense inside one project. A child moved
+    // without its parent, or left behind by a parent that moved, becomes a
+    // top-level task. Moving them together keeps the link.
+    await tx.task.updateMany({
+      where: {
+        workspaceId,
+        id: { in: movingIds },
+        parentTaskId: { notIn: movingIds },
+      },
+      data: { parentTaskId: null },
+    });
+    await tx.task.updateMany({
+      where: {
+        workspaceId,
+        parentTaskId: { in: movingIds },
+        id: { notIn: movingIds },
+      },
+      data: { parentTaskId: null },
+    });
+
     const dependencies = await tx.taskDependency.deleteMany({
       where: {
         workspaceId,

@@ -41,6 +41,7 @@ import {
 import { TaskChat } from "@/components/task-chat";
 import { TaskComments } from "@/components/task-comments";
 import { TaskDependencies } from "@/components/task-dependencies";
+import { TaskSubtasks } from "@/components/task-subtasks";
 import { TaskDocumentsField } from "@/components/task-documents-field";
 import { fillBlockedReason } from "@/components/task-fill-bar";
 import { fillDraft, type FillSummary } from "@/components/task-fill-client";
@@ -290,8 +291,13 @@ export function TaskDetail({
     void save({ [field]: value } as Partial<TaskDraft>);
   }
 
+  const subtaskIds = new Set(
+    allTasks.filter((other) => other.parentTaskId === task.id).map((other) => other.id),
+  );
   const blockedBy = task.dependencies.filter(
-    (dependency) => dependency.dependsOnTask.status.category !== "done",
+    (dependency) =>
+      !subtaskIds.has(dependency.dependsOnTaskId) &&
+      dependency.dependsOnTask.status.category !== "done",
   );
 
   const selectedStatus =
@@ -717,6 +723,19 @@ export function TaskDetail({
                 )
               }
               onDocumentChange={onDocumentChange}
+            />
+          </div>
+
+          <div>
+            <h3 className="mb-1.5 text-xs font-semibold tracking-wide text-sand-500 uppercase">
+              {t("tasks.detail.subtasks")}
+            </h3>
+            <TaskSubtasks
+              task={task}
+              allTasks={allTasks}
+              onCreated={onTaskChange}
+              onOpenTask={onOpenTask}
+              onError={setError}
             />
           </div>
 

@@ -12,6 +12,7 @@ import {
   officialRecordWhere,
 } from "@/lib/pm/rules";
 import { taskSelect } from "@/lib/pm/select";
+import { subtaskLinkError, type SubtaskRefusal } from "@/lib/pm/subtasks";
 import {
   resolveTaskRelations,
   type ResolvedTaskRelations,
@@ -50,6 +51,46 @@ export type WriteCheck<T> =
 
 function refuse(status: 400 | 404, error: string): WriteCheck<never> {
   return { ok: false, status, error };
+}
+
+const SUBTASK_ERROR: Record<Exclude<SubtaskRefusal, "missing">, string> = {
+  self: "A task cannot be a subtask of itself",
+  other_project: "A subtask has to be in the same project",
+  parent_is_subtask: "A subtask cannot contain other tasks",
+  has_children: "Move this task's own subtasks out before nesting it",
+};
+
+/**
+ * `undefined` leaves the parent alone. Null clears it. A new task has no id
+ * yet, so it cannot be its own parent and it has no subtasks to block nesting.
+ */
+async function resolveParentTask(
+  workspaceId: string,
+  projectId: string,
+  taskId: string | null,
+  parentTaskId: string | null | undefined,
+): Promise<WriteCheck<string | null | undefined>> {
+  if (parentTaskId === undefined) return { ok: true, value: undefined };
+  if (parentTaskId === null) return { ok: true, value: null };
+
+  const [parent, childCount] = await Promise.all([
+    prisma.task.findFirst({
+      where: officialRecordWhere({ id: parentTaskId, workspaceId }),
+      select: { id: true, projectId: true, parentTaskId: true },
+    }),
+    taskId
+      ? prisma.task.count({ where: { workspaceId, parentTaskId: taskId } })
+      : Promise.resolve(0),
+  ]);
+  const reason = subtaskLinkError({
+    taskId,
+    taskProjectId: projectId,
+    childCount,
+    parent,
+  });
+  if (reason === "missing") return refuse(404, "Parent task not found");
+  if (reason) return refuse(400, SUBTASK_ERROR[reason]);
+  return { ok: true, value: parentTaskId };
 }
 
 export const COMMENT_SELECT = {
@@ -130,6 +171,9 @@ export async function prepareTaskCreate(
   );
   if (!relations.ok) return refuse(404, relations.error);
 
+  const parent = await resolveParentTask(workspaceId, projectId, null, input.parentTaskId);
+  if (!parent.ok) return parent;
+
   return {
     ok: true,
     value: { workspaceId, projectId, input, status, relations: relations.value },
@@ -159,6 +203,7 @@ export async function createTaskRecord(
       estimatedHours: input.estimatedHours ?? null,
       startDate: input.startDate ?? null,
       dueDate: input.dueDate ?? null,
+      ...(input.parentTaskId ? { parentTaskId: input.parentTaskId } : {}),
       completedAt: completedAtOnCreate(status.category, DONE_TASK_CATEGORY, now),
       documents: {
         create: documentIds.map((documentId) => ({ workspaceId, documentId })),
@@ -265,6 +310,14 @@ export async function prepareTaskUpdate(
   );
   if (!relations.ok) return refuse(404, relations.error);
 
+  const parent = await resolveParentTask(
+    workspaceId,
+    existing.projectId,
+    existing.id,
+    data.parentTaskId,
+  );
+  if (!parent.ok) return parent;
+
   const completedAt = completedAtOnStatusChange(
     existing.status.category,
     data.statusId !== undefined ? nextCategory : undefined,
@@ -342,6 +395,7 @@ export async function updateTaskRecord(
         : {}),
       ...(data.startDate !== undefined ? { startDate: data.startDate } : {}),
       ...(data.dueDate !== undefined ? { dueDate: data.dueDate } : {}),
+      ...(data.parentTaskId !== undefined ? { parentTaskId: data.parentTaskId } : {}),
       ...(completedAt !== undefined ? { completedAt } : {}),
     },
     select: taskSelect,

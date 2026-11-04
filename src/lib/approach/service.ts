@@ -283,7 +283,10 @@ export async function createTasksFromSteps(
       documentIds: [...new Set(cited.map((source) => source.documentId))],
       citations: cited.map((source) => ({ chunkId: source.chunkId, quote: source.excerpt })),
     });
-    const prepared = await prepareTaskCreate(access.workspaceId, parent.projectId, input);
+    const prepared = await prepareTaskCreate(access.workspaceId, parent.projectId, {
+      ...input,
+      parentTaskId: parent.id,
+    });
     if (!prepared.ok) throw new ApproachError(prepared.error, 404);
 
     const task = await prisma.$transaction(async (tx) => {

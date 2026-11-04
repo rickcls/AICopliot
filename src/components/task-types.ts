@@ -106,6 +106,8 @@ export interface TaskRow {
   startDate: string | null;
   dueDate: string | null;
   completedAt: string | null;
+  /** The task this one belongs to, or null when it is a top-level task. */
+  parentTaskId: string | null;
   source: "manual" | "ai_suggested";
   generationStatus: "not_applicable" | "draft" | "approved" | "rejected";
   dependencies: TaskDependencyRow[];

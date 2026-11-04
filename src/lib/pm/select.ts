@@ -108,6 +108,7 @@ export const taskSelect = {
   reviewedAt: true,
   reviewedById: true,
   createdAt: true,
+  parentTaskId: true,
   assignee: { select: { id: true, name: true, email: true } },
   milestone: { select: { id: true, title: true } },
   dependencies: {
