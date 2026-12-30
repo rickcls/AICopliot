@@ -43,6 +43,31 @@ a password reset (`/api/password/forgot`, not under `/api/auth`, which the
 sign-in handler owns) and a notice when an account is created. A failed notice
 does not undo the account.
 
+## Approved, not built yet: background agent runs
+
+On 2026-12-30 the owner approved `AGENT_PLAN.md`: a person hands the assistant a
+job, leaves, and collects a cited report. None of it exists until its phase
+ships, and until then every other rule here describes the code as it is. Do not
+refuse or strip phase 1a work because this file says "never autonomous" or
+forbids loops that outlive a request: phase 1a amends those lines and adds this
+invariant with its tests.
+
+> 25. **An agent run outlives a request, never its person's control.** A run
+>     starts only from a person's click (or, from phase 3, a schedule they
+>     turned on). It is private, read with `(id, workspaceId, userId)`, and
+>     bounded by steps, active time, and cost. Every step re-checks that the
+>     person is still a member of the workspace, because no session exists in
+>     the background. A run writes only its own record, its report, and private
+>     email drafts; every task change is a proposal that waits for Apply,
+>     flagged or not. It opens only web pages that a search returned or the
+>     person typed, never a URL the model composed. The workflow engine carries
+>     ids only: documents, notes, and prompts stay in our own database. A person
+>     may have up to three runs at once; each stands alone, and no run starts,
+>     reads, or messages another.
+
+Unchanged: the app sends no drafted email, writes to no external system, runs no
+multi-agent orchestration, and answers stay cited.
+
 ## Stack
 
 | Concern | Choice |

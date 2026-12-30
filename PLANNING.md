@@ -21,6 +21,12 @@ The model proposes; a click writes. The one agent (P7) is fenced inside a
 single request with read-only tools. External systems are read-only and read
 only inside a user-initiated action (Gmail, P6). The app never sends email.
 
+**Amended 2026-12-30, not built yet (`AGENT_PLAN.md`):** a person may hand the
+assistant a job that runs after the request ends, up to three at once, and later
+turn on fixed schedules. Task changes from those runs always wait for Apply.
+Multi-agent orchestration, sending email, and writing to external systems stay
+out of scope.
+
 ### Assistant roadmap (pivot approved 2026-10-16)
 
 Each phase is one branch and PR, usable on its own.
@@ -38,6 +44,7 @@ Each phase is one branch and PR, usable on its own.
 | P7 | More assistance — a supervised agent | One request may take several tool steps (search documents, read my tasks, draft an email, propose changes); every write is still a proposal the person applies. Bounded steps inside the request, no background runs, no sending. Also: Ask grounded on the asker's own tasks, a labelled general-knowledge mode, remaining pages translated. Requires deliberately revising the "not an agent" rule in CLAUDE.md. | **Agent built on `feat/assistant-foundation`**; the remaining-page translation moves to P8 |
 | P8 | Finish the Chinese UI | Translate the older panels still in English (task board and detail, requirements, timeline, risks, plan review, reports, chat, projects, dashboard), and the status labels in `labels.ts` | **Built on `feat/translate-remaining`.** API error messages and the language of generated plans, extractions, and weekly-report narratives remain English — next candidates |
 | P9 | Where Hong Kong work happens | WhatsApp chats (export or paste, read in the browser) and Outlook mail (Microsoft Graph, read-only, company and personal accounts; `.eml`/`.msg` drop as the fallback when IT blocks the app) become captures | **WhatsApp built on `feat/whatsapp-capture`; Outlook and mail files on `feat/outlook-capture`.** Outlook needs an Azure app registration (`MICROSOFT_CLIENT_ID`/`SECRET`) |
+| P10 | Handing over a whole job | Background agent runs that plan, read, and return a cited report: fix the gate, time, and usage limits first, then runs, then full-text and web reading, then a two-week test with real users before anything more (`AGENT_PLAN.md`) | **Approved 2026-12-30; not built** |
 
 ---
 
@@ -234,6 +241,7 @@ question ─▶ rewrite if follow-up ─▶ selected project ─▶ embed ─┬
 | 61 | `applyChange` takes the claim as a hook | Capture and assistant proposals live in different tables but must write identically; the claim-and-record hooks are the only difference, so there is one write path to keep correct. |
 | 62 | Dictionaries split by area, one type over all of them | One 3,000-line file per language was unreviewable. Area files spread into the roots keep `satisfies Dictionary` and the key-parity test covering everything, with no runtime loading. |
 | 63 | Exports and client packs pick their own language | A Hong Kong consultant may work in Chinese and send an English pack, or the reverse. `?lang=` and a link on the print page cost one parameter; tying the file to the UI language would force a settings change per client. Client text inside the file is never translated. |
+| 64 | Background agent runs, one agent each (user decision, 2026-12-30) | The person wants to hand over a job and collect it later. A run is started by a person, private, capped by steps, time, and cost, and writes nothing to tasks without Apply. Several independent runs beat several agents on one job: daily work is mostly unrelated jobs, and hand-offs between agents lose detail and cost more. |
 
 ### Deviations from the original spec (approved)
 
