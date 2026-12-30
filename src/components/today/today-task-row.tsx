@@ -81,9 +81,10 @@ export function TodayTaskRow({ task }: { task: TodayRowTask }) {
           aria-label={t("today.quickEdit", { title: task.title })}
           onClick={() => setEditing((current) => !current)}
           className={cn(
-            // A phone shows the whole title over two lines rather than three
-            // words and an ellipsis; from `sm` up the row has room to truncate.
-            "min-w-0 flex-1 rounded text-left text-[15px] font-medium break-words text-sand-900 underline-offset-2 hover:underline sm:truncate",
+            // A phone gives the title the whole first line. Sharing that line
+            // with the badges left about 90px, so each word wrapped onto its
+            // own line. From `sm` the row has room to keep one line and truncate.
+            "min-w-0 basis-full rounded text-left text-[15px] font-medium break-words text-sand-900 underline-offset-2 hover:underline sm:basis-0 sm:flex-1 sm:truncate",
             FOCUS_RING,
           )}
         >
