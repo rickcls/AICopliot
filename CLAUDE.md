@@ -388,7 +388,11 @@ checks `indexdef` rather than merely checking that the index exists.
 Three abstractions exist so pieces can be swapped without touching call sites:
 
 - **`src/lib/providers/`** — `EmbeddingProvider` / `ChatProvider`. Swapping
-  models is an env change; swapping vendors is one new file. **Structured
+  models is an env change; swapping vendors is one new file. **Every request
+  carries `provider: { data_collection: "deny" }`**, added in `postJson` so no
+  call can be written without it: OpenRouter's default lets a host keep and
+  train on what is sent, and this is people's own files. A new model has to be
+  tried with it, since it narrows which hosts may serve a call. **Structured
   calls pass `reasoning: false`** (requirements, plans, reports, captures,
   labels, approaches, fills, day plans, email, the assistant's steps, and the
   follow-up rewrite). With a thinking model as `OPENROUTER_CHAT_MODEL`, the
@@ -1237,8 +1241,9 @@ mono, and encoded as WAV (`src/lib/audio/wav.ts`) because OpenRouter's
 its own `POST /api/transcribe` (WAV bytes checked, ≤3 MB), well under Vercel's
 body and time limits. `TranscriptionProvider` is a separate interface so the
 text `ChatProvider` contract stays a plain string; it uses
-`OPENROUTER_TRANSCRIBE_MODEL` (default `google/gemini-2.5-flash`, the model
-OpenRouter's audio docs use). Audio is never stored; Chinese transcripts pass
+`OPENROUTER_TRANSCRIBE_MODEL` (default `google/gemini-3.8-flash`; the earlier
+default was withdrawn from OpenRouter and every memo failed with a 404, so
+check this first when voice memos break). Audio is never stored; Chinese transcripts pass
 through `toTraditional`, and the text lands in the capture box for the person
 to read before anything is proposed from it. Live dictation (Web Speech) and
 recorded memos share one language picker.

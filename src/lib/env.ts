@@ -25,9 +25,9 @@ const envSchema = z.object({
   OPENROUTER_WRITING_MODEL: z.string().optional(),
   // Optional: the model that runs background jobs. Unset, the chat model does.
   OPENROUTER_AGENT_MODEL: z.string().optional(),
-  // Voice memos need a model that accepts audio input. The default is the
-  // model OpenRouter's own audio documentation uses in its examples.
-  OPENROUTER_TRANSCRIBE_MODEL: z.string().default("google/gemini-2.5-flash"),
+  // Voice memos need a model that accepts audio input. OpenRouter withdraws old
+  // models, and a withdrawn one fails every memo with a 404.
+  OPENROUTER_TRANSCRIBE_MODEL: z.string().default("google/gemini-3.8-flash"),
 
   // Read-only Gmail. All three must be set, or Gmail is simply not offered.
   // The key is 32 random bytes, base64 (openssl rand -base64 32).
