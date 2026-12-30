@@ -46,6 +46,19 @@ export function getChatProvider(): ChatProvider {
 }
 
 /**
+ * The model that runs a background job. A long job needs more judgement than
+ * one quick answer, so it can point at a stronger one.
+ */
+export function getAgentProvider(): ChatProvider {
+  const env = getEnv();
+  return new OpenRouterChatProvider({
+    apiKey: env.OPENROUTER_API_KEY,
+    baseUrl: env.OPENROUTER_BASE_URL,
+    model: env.OPENROUTER_AGENT_MODEL ?? env.OPENROUTER_CHAT_MODEL,
+  });
+}
+
+/**
  * The model that writes in the person's voice. Tone is where a small, cheap
  * model shows first, so this can point at a stronger one without moving every
  * other feature onto it.

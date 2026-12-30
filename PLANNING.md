@@ -21,9 +21,9 @@ The model proposes; a click writes. The one agent (P7) is fenced inside a
 single request with read-only tools. External systems are read-only and read
 only inside a user-initiated action (Gmail, P6). The app never sends email.
 
-**Amended 2026-12-30, not built yet (`AGENT_PLAN.md`):** a person may hand the
-assistant a job that runs after the request ends, up to three at once, and later
-turn on fixed schedules. Task changes from those runs always wait for Apply.
+**Amended 2026-12-30 (`AGENT_PLAN.md`):** a person may hand the assistant a
+job that runs after the request ends, up to three at once (built), and later
+turn on fixed schedules (not built). Task changes from those runs always wait for Apply.
 Multi-agent orchestration, sending email, and writing to external systems stay
 out of scope.
 
@@ -44,7 +44,7 @@ Each phase is one branch and PR, usable on its own.
 | P7 | More assistance — a supervised agent | One request may take several tool steps (search documents, read my tasks, draft an email, propose changes); every write is still a proposal the person applies. Bounded steps inside the request, no background runs, no sending. Also: Ask grounded on the asker's own tasks, a labelled general-knowledge mode, remaining pages translated. Requires deliberately revising the "not an agent" rule in CLAUDE.md. | **Agent built on `feat/assistant-foundation`**; the remaining-page translation moves to P8 |
 | P8 | Finish the Chinese UI | Translate the older panels still in English (task board and detail, requirements, timeline, risks, plan review, reports, chat, projects, dashboard), and the status labels in `labels.ts` | **Built on `feat/translate-remaining`.** API error messages and the language of generated plans, extractions, and weekly-report narratives remain English — next candidates |
 | P9 | Where Hong Kong work happens | WhatsApp chats (export or paste, read in the browser) and Outlook mail (Microsoft Graph, read-only, company and personal accounts; `.eml`/`.msg` drop as the fallback when IT blocks the app) become captures | **WhatsApp built on `feat/whatsapp-capture`; Outlook and mail files on `feat/outlook-capture`.** Outlook needs an Azure app registration (`MICROSOFT_CLIENT_ID`/`SECRET`) |
-| P10 | Handing over a whole job | Background agent runs that plan, read, and return a cited report: fix the gate, time, and usage limits first, then runs, then full-text and web reading, then a two-week test with real users before anything more (`AGENT_PLAN.md`) | **Approved 2026-12-30; not built** |
+| P10 | Handing over a whole job | Background agent runs that plan, read, and return a cited report: fix the gate, time, and usage limits first, then runs, then full-text and web reading, then a two-week test with real users before anything more (`AGENT_PLAN.md`) | **Phase 1a (background runs) built and merged, 2026-12-30; 1b not built** |
 
 ---
 

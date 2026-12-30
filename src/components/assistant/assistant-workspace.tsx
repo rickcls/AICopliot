@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FileText, Files, FolderKanban, Library, Paperclip, Plus, Send, Sparkles, Trash2, X } from "lucide-react";
 import { AssistantMessage } from "@/components/assistant/assistant-message";
+import { isRunLive, RunCard } from "@/components/assistant/run-card";
 import { BrandMark } from "@/components/brand-mark";
 import type { ColleagueOption, ProjectOption } from "@/components/capture/proposal-list";
 import { DocumentChooser } from "@/components/chat/document-chooser";
@@ -14,14 +15,18 @@ import { PillSelect } from "@/components/property-pill";
 import { projectOptions } from "@/components/task-field-options";
 import { useToast } from "@/components/toast";
 import {
+  Badge,
   Button,
   ErrorState,
   FilterChip,
   FOCUS_RING,
   LinkButton,
+  Segment,
+  SegmentedControl,
   Spinner,
   Textarea,
 } from "@/components/ui";
+import type { AgentRunState, AgentRunView } from "@/lib/agent/view";
 import type { AskContext, AssistantMessageView } from "@/lib/assistant/service";
 import { documentName } from "@/lib/documents/name";
 import { uploadAllAndIndex, uploadFailureMessage } from "@/lib/documents/upload";
@@ -34,7 +39,21 @@ type Attachment = AskContext["documents"][number];
 export interface ThreadSummary {
   id: string;
   title: string;
+  /** The state of the job this conversation was started for. */
+  run?: AgentRunState | null;
 }
+
+/** "Answer now" waits for the reply; "job" carries on after the page is left. */
+type Mode = "instant" | "job";
+
+const RUN_BADGE = {
+  queued: { key: "assistant.run.badge.running", tone: "info" },
+  running: { key: "assistant.run.badge.running", tone: "info" },
+  waiting: { key: "assistant.run.badge.running", tone: "info" },
+  done: { key: "assistant.run.badge.done", tone: "success" },
+  failed: { key: "assistant.run.badge.failed", tone: "danger" },
+  cancelled: { key: "assistant.run.badge.cancelled", tone: "neutral" },
+} as const;
 
 /**
  * The assistant page: conversations on the side, the current one in the
@@ -49,9 +68,11 @@ export function AssistantWorkspace({
   projects,
   colleagues,
   webSearchAvailable,
+  run,
 }: {
   threads: ThreadSummary[];
   threadId: string | null;
+  run: AgentRunView | null;
   messages: AssistantMessageView[];
   projects: ProjectOption[];
   colleagues: ColleagueOption[];
@@ -63,6 +84,7 @@ export function AssistantWorkspace({
   const [webSearch, setWebSearch] = useState(false);
   const [askProjectId, setAskProjectId] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [mode, setMode] = useState<Mode>("instant");
   return (
     <AssistantConversation
       key={threadId ?? "new"}
@@ -78,6 +100,9 @@ export function AssistantWorkspace({
       onAskProjectChange={setAskProjectId}
       attachments={attachments}
       onAttachmentsChange={setAttachments}
+      run={run}
+      mode={mode}
+      onModeChange={setMode}
     />
   );
 }
@@ -115,7 +140,13 @@ function AssistantConversation({
   onAskProjectChange,
   attachments,
   onAttachmentsChange,
+  run: initialRun,
+  mode,
+  onModeChange,
 }: {
+  run: AgentRunView | null;
+  mode: Mode;
+  onModeChange: (mode: Mode) => void;
   threads: ThreadSummary[];
   threadId: string | null;
   messages: AssistantMessageView[];
@@ -151,6 +182,51 @@ function AssistantConversation({
   const [choosing, setChoosing] = useState<{ id: string; filename: string }[] | null>(null);
 
   const askProject = projects.find((project) => project.id === askProjectId) ?? null;
+  const [run, setRun] = useState(initialRun);
+  // A conversation with a job under way takes no other question until it ends.
+  const jobRunning = isRunLive(run);
+
+  /** The job's card changed; once it is done, its report is in the thread. */
+  async function updateRun(next: AgentRunView) {
+    setRun(next);
+    if (next.state !== "done") return;
+    const response = await fetch(`/api/assistant/threads/${next.threadId}`).catch(() => null);
+    const data = (await response?.json().catch(() => null)) as {
+      thread?: { messages: AssistantMessageView[] };
+    } | null;
+    if (data?.thread) setMessages(data.thread.messages);
+  }
+
+  /** Hands the job over; it gets a conversation of its own. */
+  async function startJob(goal: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/assistant/runs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          question: goal,
+          webSearch,
+          ...(askProjectId ? { projectId: askProjectId } : {}),
+          ...(attachments.length ? { documentIds: attachments.map((attachment) => attachment.id) } : {}),
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.threadId) {
+        setError(data.error ?? t("assistant.failed"));
+        return;
+      }
+      setQuestion("");
+      // A follow-up on the report is a quick question, not another job.
+      onModeChange("instant");
+      router.push(`/assistant?thread=${data.threadId}`);
+    } catch {
+      setError(t("common.couldNotReach"));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   function addAttachments(added: Attachment[]) {
     const known = new Set(attachments.map((attachment) => attachment.id));
@@ -203,7 +279,8 @@ function AssistantConversation({
 
   async function ask(text: string) {
     const trimmed = text.trim();
-    if (!trimmed || busy) return;
+    if (!trimmed || busy || jobRunning) return;
+    if (mode === "job") return startJob(trimmed);
     setBusy(true);
     setError(null);
     pendingCount.current += 1;
@@ -304,6 +381,10 @@ function AssistantConversation({
                 >
                   {thread.title}
                 </Link>
+                {(() => {
+                  const state = thread.id === threadId ? (run?.state ?? thread.run) : thread.run;
+                  return state ? <Badge tone={RUN_BADGE[state].tone}>{t(RUN_BADGE[state].key)}</Badge> : null;
+                })()}
                 <button
                   type="button"
                   onClick={() => void removeThread(thread.id)}
@@ -377,7 +458,9 @@ function AssistantConversation({
           </ol>
         )}
 
-        {busy ? (
+        {run && run.state !== "done" ? <RunCard run={run} onChange={(next) => void updateRun(next)} /> : null}
+
+        {busy && mode === "instant" ? (
           <p className="flex items-center gap-2 text-sm text-sand-500" aria-live="polite">
             <Spinner /> {t("assistant.thinking")}
           </p>
@@ -439,6 +522,19 @@ function AssistantConversation({
               ) : null}
             </div>
           ) : null}
+          <div className="flex flex-wrap items-center gap-2 px-3 pt-3">
+            <SegmentedControl label={t("assistant.mode.label")}>
+              <Segment pressed={mode === "instant"} onClick={() => onModeChange("instant")}>
+                {t("assistant.mode.instant")}
+              </Segment>
+              <Segment pressed={mode === "job"} onClick={() => onModeChange("job")}>
+                {t("assistant.mode.job")}
+              </Segment>
+            </SegmentedControl>
+            <p className="text-xs text-sand-500">
+              {jobRunning ? t("assistant.run.busyThread") : mode === "job" ? t("assistant.jobHint") : null}
+            </p>
+          </div>
           <label htmlFor={inputId} className="sr-only">
             {t("assistant.title")}
           </label>
@@ -447,8 +543,8 @@ function AssistantConversation({
             value={question}
             rows={2}
             maxLength={2000}
-            placeholder={t("assistant.placeholder")}
-            disabled={busy}
+            placeholder={mode === "job" ? t("assistant.jobPlaceholder") : t("assistant.placeholder")}
+            disabled={busy || jobRunning}
             className="resize-none rounded-none border-0 bg-transparent px-4 pt-3 pb-1 text-[15px] leading-relaxed focus-visible:ring-0 focus-visible:ring-offset-0"
             onChange={(event) => setQuestion(event.target.value)}
             onKeyDown={(event) => {
@@ -518,9 +614,9 @@ function AssistantConversation({
               </FilterChip>
               <span className="hidden text-xs text-sand-400 sm:inline">{t("capture.shortcutHint", { key: "Ctrl/⌘" })}</span>
             </div>
-            <Button type="submit" size="sm" disabled={busy || uploading !== null || !question.trim()}>
+            <Button type="submit" size="sm" disabled={busy || jobRunning || uploading !== null || !question.trim()}>
               {busy ? <Spinner inverse /> : <Send className="size-3.5" aria-hidden />}
-              {t("assistant.ask")}
+              {mode === "job" ? t("assistant.hand") : t("assistant.ask")}
             </Button>
           </div>
         </form>

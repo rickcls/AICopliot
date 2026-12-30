@@ -1,9 +1,10 @@
 import "server-only";
 import { z } from "zod";
+import type { Prisma } from "@/generated/prisma/client";
 import type { SessionUser, WorkspaceAccess } from "@/lib/auth-guard";
 import { snippetAround } from "@/lib/documents/snippet";
 import { prisma } from "@/lib/db";
-import { draftEmail } from "@/lib/email/service";
+import { composeEmailDraft, draftEmail } from "@/lib/email/service";
 import { getEnv } from "@/lib/env";
 import { activityOf, getMyOpenTasks, type MyOpenTask } from "@/lib/pm/my-work";
 import { daysSinceActivity, isStale, officialRecordWhere } from "@/lib/pm/rules";
@@ -46,6 +47,11 @@ export interface ToolContext {
   /** Remaining request budget. A tool that would not fit is not started. */
   timeoutMs?: number;
   onUsage?: (usage: TokenUsage) => void;
+  /**
+   * A background run stores a draft in the same transaction as its step: this
+   * takes the composed draft and returns the id it will have.
+   */
+  deferDraft?: (draft: Prisma.EmailDraftUncheckedCreateInput) => string;
 }
 
 export interface ToolOutcome {
@@ -262,17 +268,26 @@ async function writeDraft(ctx: ToolContext, input: z.infer<typeof inputs.draft_e
   // counted on the turn.
   if (!chat && ctx.onUsage) chat = getWritingProvider();
   if (chat && ctx.onUsage) chat = trackUsage(chat, ctx.onUsage);
-  const draft = await draftEmail(
-    ctx.access,
-    {
-      purpose: input.purpose,
-      keyPoints: input.key_points,
-      recipient: input.recipient,
-      taskId: task?.kind === "task" ? task.taskId : undefined,
-      language: "auto",
-    },
-    { ...(chat ? { chat } : {}), timeoutMs: ctx.timeoutMs },
-  );
+  const request = {
+    purpose: input.purpose,
+    keyPoints: input.key_points,
+    recipient: input.recipient,
+    taskId: task?.kind === "task" ? task.taskId : undefined,
+    language: "auto" as const,
+  };
+  const deps = { ...(chat ? { chat } : {}), timeoutMs: ctx.timeoutMs };
+  let draft: { id: string; subject: string; body: string; flags: { text: string }[] };
+  if (ctx.deferDraft) {
+    const composed = await composeEmailDraft(ctx.access, request, deps);
+    draft = {
+      id: ctx.deferDraft(composed),
+      subject: composed.subject,
+      body: composed.body,
+      flags: composed.flags as unknown as { text: string }[],
+    };
+  } else {
+    draft = await draftEmail(ctx.access, request, deps);
+  }
   ctx.draftIds.push(draft.id);
   const source = ctx.registry.add("D", `draft:${draft.id}`, (label) => ({
     label,

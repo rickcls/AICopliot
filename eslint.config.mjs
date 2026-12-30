@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Prisma 7 emits the client into the source tree; it is generated code.
     "src/generated/**",
+    // Workflow routes written by the builder.
+    "src/app/.well-known/**",
   ]),
   {
     rules: {

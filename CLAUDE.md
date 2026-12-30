@@ -27,14 +27,14 @@ tabs show and which widgets render. Hidden routes still resolve (with a notice
 and a way to turn the layer on), still enforce workspace scoping, and project
 chat still grounds on official records whatever the switches say.
 
-**A RAG workflow with one supervised agent — never an autonomous one.** Every
-model call happens inside a request a person started, and the model only ever
-proposes — a person's click is what writes. The single exception to "one call
-per action" is the Assistant (`/assistant`, invariant 24): inside one request
-it may take up to five read-only tool steps before answering, and it is fenced
-by a step cap, a time limit, read-only tools, and the same proposal path as
-everything else. Do not add multi-agent orchestration, background jobs, loops
-that outlive a request, or tools that write. External systems are read-only
+**A RAG workflow with one supervised agent — never one that acts on its own.**
+A person starts every model call, and the model only ever proposes — a person's
+click is what writes. The exceptions to "one call per action" are the Assistant
+(`/assistant`): inside one request it may take up to five read-only tool steps
+before answering (invariant 24), and a job the person hands over may carry on
+after the request ends, a step at a time, within its caps (invariant 25). Do
+not add multi-agent orchestration, scheduled or self-started work, unbounded
+loops, or tools that write. External systems are read-only
 and read only when the user asks (Gmail is listed when "Check Gmail" is
 pressed, never on a schedule). The assistant never sends email and never
 writes to another system. A draft leaves through copy, `mailto:`, or a compose
@@ -42,31 +42,6 @@ link the user opens. Account mail goes only through `src/lib/outbound/`:
 a password reset (`/api/password/forgot`, not under `/api/auth`, which the
 sign-in handler owns) and a notice when an account is created. A failed notice
 does not undo the account.
-
-## Approved, not built yet: background agent runs
-
-On 2026-12-30 the owner approved `AGENT_PLAN.md`: a person hands the assistant a
-job, leaves, and collects a cited report. None of it exists until its phase
-ships, and until then every other rule here describes the code as it is. Do not
-refuse or strip phase 1a work because this file says "never autonomous" or
-forbids loops that outlive a request: phase 1a amends those lines and adds this
-invariant with its tests.
-
-> 25. **An agent run outlives a request, never its person's control.** A run
->     starts only from a person's click (or, from phase 3, a schedule they
->     turned on). It is private, read with `(id, workspaceId, userId)`, and
->     bounded by steps, active time, and cost. Every step re-checks that the
->     person is still a member of the workspace, because no session exists in
->     the background. A run writes only its own record, its report, and private
->     email drafts; every task change is a proposal that waits for Apply,
->     flagged or not. It opens only web pages that a search returned or the
->     person typed, never a URL the model composed. The workflow engine carries
->     ids only: documents, notes, and prompts stay in our own database. A person
->     may have up to three runs at once; each stands alone, and no run starts,
->     reads, or messages another.
-
-Unchanged: the app sends no drafted email, writes to no external system, runs no
-multi-agent orchestration, and answers stay cited.
 
 ## Stack
 
@@ -358,6 +333,19 @@ These are the load-bearing rules. Each is covered by a test in `tests/`.
    runs inside the remaining request budget; a tool that throws is reported
    back and the turn is still saved. Turns are capped per person (per minute,
    per day, and by tokens) in `AssistantUsage`, which outlives the thread.
+
+25. **An agent run outlives a request, never its person's control.** A run
+    starts only from a person's click (or, from phase 3 of `AGENT_PLAN.md`, a
+    schedule they turned on). It is private, read with `(id, workspaceId,
+    userId)`, and bounded by steps, active time, and cost. Every step re-checks
+    that the person is still a member of the workspace, because no session
+    exists in the background. A run writes only its own record, its report, and
+    private email drafts; every task change is a proposal that waits for Apply,
+    flagged or not. It opens only web pages that a search returned or the
+    person typed, never a URL the model composed. The workflow engine carries
+    ids only: documents, notes, and prompts stay in our own database. A person
+    may have up to three runs at once; each stands alone, and no run starts,
+    reads, or messages another.
 
 ## ⚠️ Prisma drops the pgvector index on every migration
 
@@ -1112,6 +1100,38 @@ person's documents and records, no outside information or general knowledge
 - **When the model will not answer**, the loop makes one last call that may
   only answer; if that fails too, `foundSoFar()` lists what the lookups found
   (with their labels, so they render as sources) instead of discarding them.
+
+## Background run notes
+
+A job handed over on `/assistant` ("交給它做") is an `AgentRun`, in a
+conversation of its own. `src/lib/agent/`:
+
+- **`advanceRun(runId, position)`** (`advance.ts`) is one model call and at
+  most one tool, and reads everything else from the database — the same seam as
+  `runIngestion`. It is safe to deliver twice: the step, its labels, and any
+  email draft are written in one transaction claimed on `stepCount`, so a
+  retried or stopped step leaves nothing behind. Only the call's tokens and
+  cost are added outside it, because they were spent.
+- **The workflow** (`src/workflows/agent-run.ts`, wired in by `withWorkflow` in
+  `next.config.ts`) only loops over `advanceRun`. `engine.ts` is the one file
+  that imports the workflow library; tests pass a fake engine. Pass it ids and
+  numbers only: the engine keeps every step's inputs and outputs.
+- **Caps** are in `run-state.ts`: 25 calls, 10 minutes of active time, US$0.50,
+  3 at once (a partial unique index on `(workspaceId, userId, slot)`), 10 a day
+  (`AssistantUsage` rows of kind `run`, which outlive the conversation). At a
+  limit the next call must answer, and failing that the report lists what was
+  found. A run with no heartbeat for 5 minutes is failed on the next read.
+- **Memory across steps** is the last six in full, earlier ones as a line with
+  their labels (`read_source` reopens one), and the plan last.
+- **Stop** changes the row first, so the step under way stores nothing; the
+  engine does not interrupt it. **Retry** carries a failed run on from its
+  `stepCount`.
+- **The report is an ordinary `AssistantMessage`**, with its proposals and
+  drafts, so it renders and applies like any answer. Nothing a run proposes is
+  applied, flagged or not.
+- **Locally** the workflow runs inside the app; no Vercel account is needed.
+  Both migrations for it (`20261230000100`, `20261230000200`) must be applied
+  before the code is deployed.
 
 ## Email, WhatsApp, and voice notes
 

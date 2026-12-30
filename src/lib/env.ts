@@ -23,6 +23,8 @@ const envSchema = z.object({
   // Optional: a stronger model for writing in the person's own voice (email
   // drafts). Unset, the chat model writes them too.
   OPENROUTER_WRITING_MODEL: z.string().optional(),
+  // Optional: the model that runs background jobs. Unset, the chat model does.
+  OPENROUTER_AGENT_MODEL: z.string().optional(),
   // Voice memos need a model that accepts audio input. The default is the
   // model OpenRouter's own audio documentation uses in its examples.
   OPENROUTER_TRANSCRIBE_MODEL: z.string().default("google/gemini-2.5-flash"),
