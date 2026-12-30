@@ -8,6 +8,7 @@ import {
   foundSoFar,
   MAX_TOOL_STEPS,
   parseStep,
+  readsOutsideContent,
   SourceRegistry,
   stripLabels,
   toPublicSources,
@@ -15,6 +16,11 @@ import {
   validateAssistantProposals,
   type PublicSource,
 } from "@/lib/assistant/protocol";
+import {
+  LIMIT_MESSAGE,
+  recordAssistantTokens,
+  reserveAssistantTurn,
+} from "@/lib/assistant/limits";
 import { runTool } from "@/lib/assistant/tools";
 import { applyChange } from "@/lib/capture/apply-change";
 import type { ProposalOverrides } from "@/lib/capture/schemas";
@@ -33,8 +39,10 @@ import {
   getChatProvider,
   getEmbeddingProvider,
   isProviderTimeout,
+  trackUsage,
   type ChatProvider,
   type EmbeddingProvider,
+  type TokenUsage,
 } from "@/lib/providers";
 import { DEFAULT_TIME_ZONE, localToday } from "@/lib/time";
 
@@ -47,8 +55,9 @@ import { DEFAULT_TIME_ZONE, localToday } from "@/lib/time";
  * it has); its tools only read, or save a draft; and a task change comes back
  * as a proposal through the capture validator. Sending the message is the
  * person asking for that change, so one with no flag is written in this same
- * turn. A flagged one stays for Apply. Threads are private to their person,
- * like chat threads.
+ * turn. A flagged one stays for Apply, and every change is flagged once the
+ * turn has read anything that could carry someone else's instruction. Threads
+ * are private to their person, like chat threads.
  */
 
 export type AssistantAccess = WorkspaceAccess & { user: SessionUser };
@@ -77,7 +86,7 @@ const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Satur
 export class AssistantError extends Error {
   constructor(
     message: string,
-    readonly status: 404 | 409,
+    readonly status: 404 | 409 | 429,
   ) {
     super(message);
     this.name = "AssistantError";
@@ -166,6 +175,12 @@ function readAskContext(stored: unknown): AskContext | null {
   return Array.isArray(value.documents) ? { project: value.project ?? null, documents: value.documents } : null;
 }
 
+/** Whether a stored turn had files attached, or looked up outside content. */
+function turnReadOutsideContent(turn: { role: string; steps: unknown; sources: unknown }): boolean {
+  if (turn.role !== "assistant") return (readAskContext(turn.sources)?.documents.length ?? 0) > 0;
+  return readsOutsideContent(((turn.steps ?? []) as AssistantStep[]).map((step) => step.tool));
+}
+
 function describeInput(input: Record<string, unknown>): string {
   return Object.values(input)
     .filter((value) => typeof value === "string" || typeof value === "number")
@@ -190,19 +205,55 @@ export async function runAssistantTurn(
 
   // Resolved before a new thread exists, so a stale id leaves nothing behind.
   const context = await resolveAskContext(access, input);
-  const pinned = context.project !== null || context.documents.length > 0;
-  const thread = input.threadId
+  const existing = input.threadId
     ? await prisma.assistantThread.findFirst({ where: { id: input.threadId, ...scope(access) } })
-    : await prisma.assistantThread.create({
-        data: { ...scope(access), title: input.question.replace(/\s+/g, " ").slice(0, 80) },
-      });
-  if (!thread) throw new AssistantError("Conversation not found", 404);
+    : null;
+  if (input.threadId && !existing) throw new AssistantError("Conversation not found", 404);
+
+  const allowance = await reserveAssistantTurn(access, now);
+  if (!allowance.ok) throw new AssistantError(LIMIT_MESSAGE[allowance.limit], 429);
+
+  const usage: TurnUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0, reported: false };
+  try {
+    return await answerTurn(access, input, deps, { context, existing, clock, started, now, usage });
+  } finally {
+    // A turn that failed part-way still spent its tokens. Failing to record
+    // them must not take the person's answer away.
+    if (usage.reported) {
+      await recordAssistantTokens(access, allowance.id, usage.totalTokens).catch(() => undefined);
+    }
+  }
+}
+
+type TurnUsage = TokenUsage & { reported: boolean };
+
+/** The turn itself, once the request is allowed and its context resolved. */
+async function answerTurn(
+  access: AssistantAccess,
+  input: Parameters<typeof runAssistantTurn>[1],
+  deps: AssistantDeps,
+  turnState: {
+    context: AskContext;
+    existing: { id: string } | null;
+    clock: () => number;
+    started: number;
+    now: Date;
+    usage: TurnUsage;
+  },
+): Promise<{ threadId: string; message: AssistantMessageView }> {
+  const { context, existing, clock, started, now, usage } = turnState;
+  const pinned = context.project !== null || context.documents.length > 0;
+  const thread =
+    existing ??
+    (await prisma.assistantThread.create({
+      data: { ...scope(access), title: input.question.replace(/\s+/g, " ").slice(0, 80) },
+    }));
 
   const earlier = await prisma.assistantMessage.findMany({
     where: { threadId: thread.id },
     orderBy: { createdAt: "desc" },
     take: HISTORY_TURNS,
-    select: { role: true, content: true },
+    select: { role: true, content: true, steps: true, sources: true },
   });
   await prisma.assistantMessage.create({
     data: {
@@ -299,7 +350,13 @@ export async function runAssistantTurn(
       }),
   }));
 
-  const chat = deps.chat ?? getChatProvider();
+  const addUsage = (part: TokenUsage) => {
+    usage.promptTokens += part.promptTokens;
+    usage.completionTokens += part.completionTokens;
+    usage.totalTokens += part.totalTokens;
+    usage.reported = true;
+  };
+  const chat = trackUsage(deps.chat ?? getChatProvider(), addUsage);
   const anchor = today.toISOString().slice(0, 10);
   // The switch only counts when a key exists. Without one the turn runs as usual.
   const webSearch = input.webSearch === true && Boolean(getEnv().TAVILY_API_KEY);
@@ -351,6 +408,7 @@ export async function runAssistantTurn(
       projectId: context.project?.id ?? null,
       documentIds: context.documents.map((document) => document.id),
     },
+    onUsage: addUsage,
   };
   const steps: AssistantStep[] = [];
 
@@ -385,7 +443,21 @@ export async function runAssistantTurn(
       messages.push({ role: "user", content: `RESULT: there is no tool called "${step.action}". Use one of the listed tools or answer.` });
       continue;
     }
-    const outcome = await runTool(step.tool, step.input, toolContext);
+    const left = BUDGET_MS - (clock() - started);
+    if (left < MIN_CALL_MS) {
+      steps.push({ tool: step.tool, input: describeInput(step.input), summary: "skipped" });
+      messages.push({
+        role: "user",
+        content: `RESULT (${step.tool}): Not enough time left to run this. Answer with what you have.`,
+      });
+      continue;
+    }
+    let outcome: { text: string; summary: string };
+    try {
+      outcome = await runTool(step.tool, step.input, { ...toolContext, timeoutMs: left });
+    } catch {
+      outcome = { text: "The tool failed. Continue with what you have, or answer.", summary: "failed" };
+    }
     steps.push({ tool: step.tool, input: describeInput(step.input), summary: outcome.summary });
     messages.push({ role: "user", content: `RESULT (${step.tool}):\n${outcome.text}` });
   }
@@ -405,7 +477,14 @@ export async function runAssistantTurn(
   const final = answer
     ? finalizeAnswer(answer.answer, answer.citations, answer.general, registry, language)
     : finalizeAnswer(foundSoFar(registry, language), [], false, registry, language);
-  const validated = answer ? validateAssistantProposals(answer.proposals, registry, anchor, language) : [];
+  // An earlier answer can repeat what a file said, and it is in this prompt.
+  const readOutside =
+    context.documents.length > 0 ||
+    readsOutsideContent(steps.map((step) => step.tool)) ||
+    earlier.some(turnReadOutsideContent);
+  const validated = answer
+    ? validateAssistantProposals(answer.proposals, registry, anchor, language, { readOutside })
+    : [];
   // A new task with no project named goes to the one the question is about.
   const proposals = context.project
     ? validated.map((proposal) =>
@@ -427,6 +506,9 @@ export async function runAssistantTurn(
         draftIds: toolContext.draftIds,
         modelName: chat.modelName,
         latencyMs: clock() - started,
+        promptTokens: usage.reported ? usage.promptTokens : null,
+        completionTokens: usage.reported ? usage.completionTokens : null,
+        totalTokens: usage.reported ? usage.totalTokens : null,
       },
     });
     if (proposals.length > 0) {
@@ -555,8 +637,8 @@ async function loadMessages(access: WorkspaceAccess, threadId: string, ids?: str
 /**
  * Sending the message is the person asking for the change, so a proposal the
  * validator accepted with no flag is written before the reply is shown. A
- * flag means the date needs a look, or the new task may repeat an open one,
- * and that one stays on the reply for Apply.
+ * flag means the date needs a look, the new task may repeat an open one, or
+ * the change may rest on outside content, and that one stays for Apply.
  */
 async function carryOutReadyProposals(access: AssistantAccess, messageId: string, now: Date) {
   const rows = await prisma.assistantProposal.findMany({

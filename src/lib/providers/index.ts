@@ -19,7 +19,8 @@ export type {
   TranscriptionProvider,
   VisionProvider,
 } from "./types";
-export { isProviderTimeout, ProviderError } from "./types";
+export { isProviderTimeout, ProviderError, trackUsage } from "./types";
+export type { TokenUsage } from "./types";
 
 /**
  * Factory seam. Call sites take providers as arguments wherever practical so

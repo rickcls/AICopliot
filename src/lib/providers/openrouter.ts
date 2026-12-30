@@ -4,6 +4,7 @@ import type {
   ChatMessageInput,
   ChatProvider,
   EmbeddingProvider,
+  TokenUsage,
   TranscriptionProvider,
   VisionProvider,
 } from "./types";
@@ -95,7 +96,7 @@ export class OpenRouterEmbeddingProvider implements EmbeddingProvider {
     this.dimensions = config.dimensions ?? 1536;
   }
 
-  async embed(texts: string[]): Promise<number[][]> {
+  async embed(texts: string[], options?: { timeoutMs?: number }): Promise<number[][]> {
     if (texts.length === 0) return [];
 
     const batches: string[][] = [];
@@ -108,7 +109,7 @@ export class OpenRouterEmbeddingProvider implements EmbeddingProvider {
     const out: number[][] = [];
     for (let i = 0; i < batches.length; i += EMBED_CONCURRENCY) {
       const results = await Promise.all(
-        batches.slice(i, i + EMBED_CONCURRENCY).map((batch) => this.embedBatch(batch)),
+        batches.slice(i, i + EMBED_CONCURRENCY).map((batch) => this.embedBatch(batch, options?.timeoutMs)),
       );
       for (const vectors of results) out.push(...vectors);
     }
@@ -116,7 +117,7 @@ export class OpenRouterEmbeddingProvider implements EmbeddingProvider {
     return out;
   }
 
-  private async embedBatch(batch: string[]): Promise<number[][]> {
+  private async embedBatch(batch: string[], timeoutMs?: number): Promise<number[][]> {
     const json = await postJson<EmbeddingsResponse>(
       `${this.config.baseUrl}/embeddings`,
       this.config.apiKey,
@@ -126,6 +127,7 @@ export class OpenRouterEmbeddingProvider implements EmbeddingProvider {
         // Gemini Embedding 2 defaults to 3072; the DB column is fixed-width.
         dimensions: this.dimensions,
       },
+      timeoutMs,
     );
 
     if (!Array.isArray(json.data) || json.data.length !== batch.length) {
@@ -153,6 +155,21 @@ interface ChatResponse {
     message?: { content?: string | Array<{ type?: string; text?: string }> };
     finish_reason?: string;
   }>;
+  usage?: {
+    prompt_tokens?: number;
+    completion_tokens?: number;
+    total_tokens?: number;
+  };
+}
+
+function readUsage(usage: ChatResponse["usage"]): TokenUsage | null {
+  if (!usage) return null;
+  const promptTokens = usage.prompt_tokens;
+  const completionTokens = usage.completion_tokens;
+  if (typeof promptTokens !== "number" || typeof completionTokens !== "number") return null;
+  const totalTokens =
+    typeof usage.total_tokens === "number" ? usage.total_tokens : promptTokens + completionTokens;
+  return { promptTokens, completionTokens, totalTokens };
 }
 
 /**
@@ -226,6 +243,9 @@ export class OpenRouterChatProvider implements ChatProvider {
           ? [THINKING_MINIMAL, undefined]
           : [THINKING_OFF, THINKING_MINIMAL, undefined],
     );
+
+    const usage = readUsage(json.usage);
+    if (usage) options.onUsage?.(usage);
 
     const choice = json.choices?.[0];
     const content = choice?.message?.content;

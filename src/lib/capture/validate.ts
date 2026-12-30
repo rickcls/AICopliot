@@ -28,7 +28,7 @@ import type { ReplyLanguage } from "@/lib/language";
 export const MAX_CAPTURE_PROPOSALS = 20;
 
 export type ProposalStatus = Extract<TaskStatusCategory, "done" | "blocked" | "open">;
-export type ProposalFlag = "possible_duplicate" | "date_check";
+export type ProposalFlag = "possible_duplicate" | "date_check" | "check_source";
 
 export interface CitedLine {
   label: string;

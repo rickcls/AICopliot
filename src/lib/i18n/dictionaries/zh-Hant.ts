@@ -261,6 +261,7 @@ export const zhHant = {
     personalProject: "你的個人專案",
     flagDuplicate: "可能已有相同工作",
     flagDate: "請核對日期",
+    flagCheckSource: "套用前請核對",
     sources: "出自你的記錄",
     fieldTitle: "標題",
     fieldProject: "專案",

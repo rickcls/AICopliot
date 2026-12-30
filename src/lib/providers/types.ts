@@ -12,7 +12,14 @@ export interface EmbeddingProvider {
   /** Dimension of the returned vectors; must match the pgvector column. */
   readonly dimensions: number;
   /** Embeds a batch. Returns one vector per input, in the same order. */
-  embed(texts: string[]): Promise<number[][]>;
+  embed(texts: string[], options?: { timeoutMs?: number }): Promise<number[][]>;
+}
+
+/** Token counts a chat provider reported for one call. */
+export interface TokenUsage {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
 }
 
 export interface ChatMessageInput {
@@ -38,6 +45,23 @@ export interface ChatCompletionOptions {
    * default; pass less when the call shares a request's budget with others.
    */
   timeoutMs?: number;
+  /** Called when the provider reports token usage for this call. */
+  onUsage?: (usage: TokenUsage) => void;
+}
+
+/** A chat provider that forwards each call's token usage to `add`. */
+export function trackUsage(chat: ChatProvider, add: (usage: TokenUsage) => void): ChatProvider {
+  return {
+    modelName: chat.modelName,
+    complete: (messages, options) =>
+      chat.complete(messages, {
+        ...options,
+        onUsage: (usage) => {
+          add(usage);
+          options?.onUsage?.(usage);
+        },
+      }),
+  };
 }
 
 export interface ChatProvider {
