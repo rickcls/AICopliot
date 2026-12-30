@@ -1,4 +1,5 @@
 import "server-only";
+import { MAX_RUNS_PER_DAY } from "@/lib/agent/run-state";
 import type { WorkspaceAccess } from "@/lib/auth-guard";
 import { prisma } from "@/lib/db";
 
@@ -41,7 +42,7 @@ export async function reserveAssistantTurn(
   access: WorkspaceAccess,
   now: Date,
 ): Promise<{ ok: true; id: string } | { ok: false; limit: AssistantLimit }> {
-  const owner = { workspaceId: access.workspaceId, userId: access.userId };
+  const owner = { workspaceId: access.workspaceId, userId: access.userId, kind: "turn" };
   const row = await prisma.assistantUsage.create({
     data: { ...owner, createdAt: now },
     select: { id: true },
@@ -73,4 +74,25 @@ export async function recordAssistantTokens(access: WorkspaceAccess, id: string,
     where: { id, workspaceId: access.workspaceId, userId: access.userId },
     data: { totalTokens },
   });
+}
+
+/**
+ * Takes one background job from the day's allowance. Jobs are counted apart
+ * from instant turns: one job reads far more than a day of quick questions,
+ * and is capped on its own steps, time, and cost.
+ */
+export async function reserveAgentRun(access: WorkspaceAccess, now: Date): Promise<{ ok: true; id: string } | { ok: false }> {
+  const owner = { workspaceId: access.workspaceId, userId: access.userId, kind: "run" };
+  const row = await prisma.assistantUsage.create({ data: { ...owner, createdAt: now }, select: { id: true } });
+  const today = await prisma.assistantUsage.count({
+    where: { ...owner, id: { not: row.id }, createdAt: { gte: new Date(now.getTime() - 24 * 60 * 60_000) } },
+  });
+  if (today < MAX_RUNS_PER_DAY) return { ok: true, id: row.id };
+  await releaseAgentRun(access, row.id);
+  return { ok: false };
+}
+
+/** Gives back a job that never started. */
+export async function releaseAgentRun(access: WorkspaceAccess, id: string) {
+  await prisma.assistantUsage.deleteMany({ where: { id, workspaceId: access.workspaceId, userId: access.userId } });
 }

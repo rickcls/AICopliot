@@ -133,7 +133,7 @@ function scope(access: WorkspaceAccess) {
  * workspace: a project the person can see, and documents that are indexed.
  * Ids come from the request, so none is trusted until it resolves here.
  */
-async function resolveAskContext(
+export async function resolveAskContext(
   access: AssistantAccess,
   input: { projectId?: string; documentIds?: string[] },
 ): Promise<AskContext> {
@@ -187,7 +187,7 @@ function turnReadOutsideContent(turn: { role: string; steps: unknown; sources: u
   );
 }
 
-function describeInput(input: Record<string, unknown>): string {
+export function describeInput(input: Record<string, unknown>): string {
   return Object.values(input)
     .filter((value) => typeof value === "string" || typeof value === "number")
     .join(" · ")

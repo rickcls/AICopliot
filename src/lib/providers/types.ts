@@ -20,6 +20,8 @@ export interface TokenUsage {
   promptTokens: number;
   completionTokens: number;
   totalTokens: number;
+  /** What the call cost, in the provider's credits, when it says. */
+  costCredits?: number;
 }
 
 export interface ChatMessageInput {

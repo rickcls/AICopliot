@@ -159,6 +159,7 @@ interface ChatResponse {
     prompt_tokens?: number;
     completion_tokens?: number;
     total_tokens?: number;
+    cost?: number;
   };
 }
 
@@ -169,7 +170,12 @@ function readUsage(usage: ChatResponse["usage"]): TokenUsage | null {
   if (typeof promptTokens !== "number" || typeof completionTokens !== "number") return null;
   const totalTokens =
     typeof usage.total_tokens === "number" ? usage.total_tokens : promptTokens + completionTokens;
-  return { promptTokens, completionTokens, totalTokens };
+  return {
+    promptTokens,
+    completionTokens,
+    totalTokens,
+    ...(typeof usage.cost === "number" ? { costCredits: usage.cost } : {}),
+  };
 }
 
 /**

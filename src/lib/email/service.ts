@@ -176,17 +176,17 @@ export interface DraftInput {
 }
 
 /**
- * Drafts one email in the person's voice and keeps it. Facts may come only
+ * Drafts one email in the person's voice, without storing it. Facts may come only
  * from what the person gave — key points, the email being answered, the
  * task's own record — and `findUnsupportedFacts` flags anything else in the
  * draft for them to check. Their example emails shape the tone and are not a
  * source of facts, so they are left out of that check on purpose.
  */
-export async function draftEmail(
+export async function composeEmailDraft(
   access: WorkspaceAccess,
   input: DraftInput,
   deps: { chat?: ChatProvider; timeoutMs?: number } = {},
-): Promise<EmailDraftView> {
+): Promise<Prisma.EmailDraftUncheckedCreateInput & { subject: string; body: string }> {
   const style = await getWritingStyle(access.userId);
 
   let taskFacts: string | null = null;
@@ -262,20 +262,27 @@ export async function draftEmail(
     style.signature,
   ]);
 
-  const row = await prisma.emailDraft.create({
-    data: {
-      workspaceId: access.workspaceId,
-      userId: access.userId,
-      taskId: input.taskId ?? null,
-      purpose: input.purpose,
-      recipient: input.recipient || null,
-      subject,
-      body,
-      flags: flags as unknown as Prisma.InputJsonValue,
-      language,
-      modelName: chat.modelName,
-    },
-  });
+  return {
+    workspaceId: access.workspaceId,
+    userId: access.userId,
+    taskId: input.taskId ?? null,
+    purpose: input.purpose,
+    recipient: input.recipient || null,
+    subject,
+    body,
+    flags: flags as unknown as Prisma.InputJsonValue,
+    language,
+    modelName: chat.modelName,
+  };
+}
+
+/** Drafts one email and keeps it. */
+export async function draftEmail(
+  access: WorkspaceAccess,
+  input: DraftInput,
+  deps: { chat?: ChatProvider; timeoutMs?: number } = {},
+): Promise<EmailDraftView> {
+  const row = await prisma.emailDraft.create({ data: await composeEmailDraft(access, input, deps) });
   return toDraftView(row);
 }
 

@@ -1,4 +1,5 @@
 import { AssistantWorkspace } from "@/components/assistant/assistant-workspace";
+import { getThreadRun, getThreadRunStates } from "@/lib/agent/service";
 import { PageHeader } from "@/components/ui";
 import { getThread, listThreads } from "@/lib/assistant/service";
 import { requireWorkspace } from "@/lib/auth-guard";
@@ -23,6 +24,11 @@ export default async function AssistantPage({
     getCaptureProjectOptions(access),
   ]);
 
+  const [run, runStates] = await Promise.all([
+    thread ? getThreadRun(access, thread.id) : null,
+    getThreadRunStates(access, threads.map((row) => row.id)),
+  ]);
+
   return (
     <div className="mx-auto max-w-6xl">
       <PageHeader title={t("assistant.title")} lead={t("assistant.lead")} />
@@ -30,7 +36,8 @@ export default async function AssistantPage({
           The conversation itself is keyed inside, so opening another one
           starts from that thread's messages. */}
       <AssistantWorkspace
-        threads={threads.map((row) => ({ id: row.id, title: row.title }))}
+        threads={threads.map((row) => ({ id: row.id, title: row.title, run: runStates.get(row.id) ?? null }))}
+        run={run}
         threadId={thread?.id ?? null}
         messages={thread?.messages ?? []}
         projects={options.projects}

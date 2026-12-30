@@ -11,7 +11,9 @@ import {
 import { CaptureWorkspace } from "@/components/capture/capture-workspace";
 import { DayPlanCard } from "@/components/today/day-plan-card";
 import { TodayTaskRow, type TodayRowTask } from "@/components/today/today-task-row";
+import { JobsLine } from "@/components/today/jobs-line";
 import { Card, EmptyState, LinkButton, PageHeader, SectionHeader } from "@/components/ui";
+import { getTodayRuns } from "@/lib/agent/service";
 import { getSessionUser, requireWorkspace } from "@/lib/auth-guard";
 import { getCaptureProjectOptions, listCaptures } from "@/lib/capture/service";
 import { toCaptureView } from "@/lib/capture/view";
@@ -50,7 +52,7 @@ export default async function TodayPage() {
   const access = await requireWorkspace();
   const { workspaceId, userId } = access;
   const today = await getViewerToday();
-  const [t, locale, timeZone, user, solo, tasks, waiting, captureOptions, plan] = await Promise.all([
+  const [t, locale, timeZone, user, solo, tasks, waiting, captureOptions, plan, jobs] = await Promise.all([
     getT(),
     getLocale(),
     getViewerTimeZone(),
@@ -60,6 +62,7 @@ export default async function TodayPage() {
     listCaptures(access, { pendingOnly: true, limit: 3 }),
     getCaptureProjectOptions(access),
     getDayPlan(access, today),
+    getTodayRuns(access),
   ]);
 
   const dateLocale = intlLocale(locale);
@@ -152,6 +155,8 @@ export default async function TodayPage() {
           </>
         }
       />
+
+      <JobsLine jobs={jobs} />
 
       <div className="mb-10">
         <CaptureWorkspace
