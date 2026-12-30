@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { BookOpen, Check, Copy, ExternalLink, Lightbulb, Mail, Search } from "lucide-react";
 import { AnswerText, sourceHref } from "@/components/assistant/answer-text";
+import { ReportBody } from "@/components/assistant/report-body";
 import {
   ProposalList,
   type ColleagueOption,
@@ -51,7 +52,16 @@ export function AssistantMessage({
     <div className="flex gap-3">
       <BrandMark className="mt-0.5 size-7" />
       <div className="min-w-0 flex-1 space-y-3">
-        <AnswerText content={message.content} sources={message.sources} />
+        {message.report ? (
+          <ReportBody
+            content={message.content}
+            sources={message.sources}
+            report={message.report}
+            onSaved={(documentId) => onChange({ ...message, report: { ...message.report!, documentId } })}
+          />
+        ) : (
+          <AnswerText content={message.content} sources={message.sources} />
+        )}
 
         {message.general ? (
           <p className="inline-flex items-center gap-1 text-xs font-medium text-violet-700">

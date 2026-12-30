@@ -5,7 +5,7 @@ import { freeSlot, isStale, LIVE_STATES, MAX_CONCURRENT_RUNS, MAX_RUNS_PER_DAY }
 import type { PlanItem, RunContext } from "@/lib/agent/advance";
 import type { AgentRunView } from "@/lib/agent/view";
 import { releaseAgentRun, reserveAgentRun } from "@/lib/assistant/limits";
-import { describeInput, resolveAskContext, type AssistantAccess } from "@/lib/assistant/service";
+import { describeStepInput, resolveAskContext, type AssistantAccess } from "@/lib/assistant/service";
 import { getUserPreferences, type WorkspaceAccess } from "@/lib/auth-guard";
 import { prisma } from "@/lib/db";
 import { getEnv } from "@/lib/env";
@@ -193,7 +193,7 @@ function toView(run: ViewRow): AgentRunView {
       .filter((step) => !["plan", "invalid", "unknown"].includes(step.tool))
       .map((step) => ({
         tool: step.tool,
-        input: describeInput((step.input ?? {}) as Record<string, unknown>),
+        input: describeStepInput((step.input ?? {}) as Record<string, unknown>),
         summary: step.summary,
       })),
     createdAt: run.createdAt.toISOString(),
