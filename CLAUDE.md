@@ -920,6 +920,8 @@ assistant something — typed, pasted, dictated, or from a file. One model call
   and are captured from `Document.extractedText` (first 12,000 characters); a
   task applied from it links the document wherever the task is filed — the
   file waits in the personal project, and its work usually belongs elsewhere.
+  A photo of a note is not a document: it is read into the box (see Voice
+  memos below) and the person edits the text before anything is proposed.
 - **Dictation is the browser's Web Speech API** — no server of ours, but the
   browser sends audio to its vendor, and the button says so. Language tags
   differ by browser (`yue-Hant-HK` in Chrome, `zh-HK` in Safari), so each
@@ -1153,6 +1155,15 @@ through `toTraditional`, and the text lands in the capture box for the person
 to read before anything is proposed from it. Live dictation (Web Speech) and
 recorded memos share one language picker.
 
+**Note photos** follow the same contract. The browser shrinks a JPEG, PNG,
+WebP, or HEIC (the last converted to JPEG when the browser can decode it) to
+a 1600px edge, then `POST /api/read-photo` checks extension, MIME, and magic
+bytes, sends the image to `VisionProvider` (`OPENROUTER_CHAT_MODEL`, the same
+model the rest of the app already uses), and discards it. The transcript is converted
+to Traditional and dropped into the capture box; nothing is proposed until
+the person presses the capture button, and one note can still become several
+tasks. Scanned PDFs stay out of this path: document ingest still has no OCR.
+
 ## Email draft notes
 
 `/email` drafts emails in the person's own voice; **nothing is ever sent.** A
@@ -1360,7 +1371,7 @@ The rules that keep it honest:
   99%, not a 100% sitting beside unfinished work, and 1/200 is 1%, not a 0% that
   denies finished work. A zero count renders grey whatever its tone — "0 overdue"
   in red is an alarm for good news.
-- **The calendar is a *deadline* calendar, and Monday-first.** Each item sits on
+- **The calendar is a *deadline* calendar, and Sunday-first.** Each item sits on
   its due or target date only; drawing a multi-day task across every cell it
   touches needs week-by-week row packing and buries the dates that need
   attention. Duration is what the Gantt view is for. It renders every item in a
@@ -1518,7 +1529,7 @@ competing objects with the description the smallest thing on screen.
   `PillDate`/`TaskDatePill` draw the trigger as a pill and `DateField` as a
   form field, and the value is still the `YYYY-MM-DD` string with "" for no
   date, so nothing server-facing changed. Rules: **the grid is the
-  Timeline's `buildCalendarMonth`** — Monday first, built in UTC — so the two
+  Timeline's `buildCalendarMonth`** — Sunday first, built in UTC — so the two
   cannot disagree about which day a date lands on, and the day arithmetic for
   the keyboard (`moveCalendarFocus`, `shiftIsoMonth`) is pure and tested in
   `calendar.ts`; **today is the server's day anchor when the page passes

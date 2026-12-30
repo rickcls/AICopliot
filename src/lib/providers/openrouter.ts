@@ -5,6 +5,7 @@ import type {
   ChatProvider,
   EmbeddingProvider,
   TranscriptionProvider,
+  VisionProvider,
 } from "./types";
 import { PROVIDER_TIMEOUT_STATUS, ProviderError } from "./types";
 
@@ -148,7 +149,10 @@ export class OpenRouterEmbeddingProvider implements EmbeddingProvider {
 }
 
 interface ChatResponse {
-  choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
+  choices?: Array<{
+    message?: { content?: string | Array<{ type?: string; text?: string }> };
+    finish_reason?: string;
+  }>;
 }
 
 /**
@@ -275,4 +279,61 @@ export class OpenRouterTranscriptionProvider implements TranscriptionProvider {
     }
     return content.trim();
   }
+}
+
+/**
+ * Note photos through a vision-capable chat model. OpenRouter takes the image
+ * as a data URL; the browser has already turned HEIC into JPEG.
+ */
+export class OpenRouterVisionProvider implements VisionProvider {
+  readonly modelName: string;
+
+  constructor(private readonly config: OpenRouterConfig) {
+    this.modelName = config.model;
+  }
+
+  async readImage(image: Buffer, mimeType: string, instructions: string): Promise<string> {
+    const json = await postJson<ChatResponse>(
+      `${this.config.baseUrl}/chat/completions`,
+      this.config.apiKey,
+      {
+        model: this.config.model,
+        temperature: 0,
+        max_tokens: 2000,
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: instructions },
+              {
+                type: "image_url",
+                image_url: { url: `data:${mimeType};base64,${image.toString("base64")}` },
+              },
+            ],
+          },
+        ],
+      },
+    );
+    const content = json.choices?.[0]?.message?.content;
+    const text = messageText(content);
+    if (!text) throw new ProviderError("Photo reading returned no text");
+    return text;
+  }
+}
+
+function messageText(content: unknown): string | null {
+  if (typeof content === "string") {
+    const text = content.trim();
+    return text || null;
+  }
+  if (!Array.isArray(content)) return null;
+  const text = content
+    .map((part) =>
+      part && typeof part === "object" && "text" in part && typeof part.text === "string"
+        ? part.text
+        : "",
+    )
+    .join("")
+    .trim();
+  return text || null;
 }

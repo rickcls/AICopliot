@@ -355,6 +355,17 @@ export const en = {
     privacy: "Dictation uses your browser's speech service. A recorded memo is sent to the AI provider to be transcribed and is not kept.",
     maxLength: "Recordings stop after 10 minutes.",
   },
+  photo: {
+    camera: "Take a photo",
+    pick: "Photo",
+    reading: "Reading the photo…",
+    failed: "Could not read that photo.",
+    unsupported: "Use a JPEG, PNG, or WebP photo.",
+    unreadable: "Could not open that photo. Try a JPEG, or Safari for an iPhone HEIC.",
+    tooLarge: "That photo is too large.",
+    empty: "No text was found in that photo.",
+    privacy: "A photo is sent to the AI provider to be read and is not kept.",
+  },
   dictation: {
     start: "Dictate",
     stop: "Stop",

@@ -1,7 +1,7 @@
 /**
  * Model provider abstraction.
  *
- * The rest of the app depends only on these two interfaces, so swapping models
+ * The rest of the app depends only on these interfaces, so swapping models
  * is an env change and swapping vendors is one new file implementing them.
  * Nothing here is OpenRouter-specific.
  */
@@ -61,6 +61,16 @@ export interface TranscriptionProvider {
     format: "wav",
     instructions: string,
   ): Promise<string>;
+}
+
+/**
+ * Photo to text. Separate from ChatProvider for the same reason as
+ * transcription: every other feature keeps a plain-string contract, and only
+ * this call site sends an image.
+ */
+export interface VisionProvider {
+  readonly modelName: string;
+  readImage(image: Buffer, mimeType: string, instructions: string): Promise<string>;
 }
 
 /** The status a timed-out provider call carries, as a gateway would report it. */

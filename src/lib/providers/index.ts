@@ -4,10 +4,21 @@ import {
   OpenRouterChatProvider,
   OpenRouterEmbeddingProvider,
   OpenRouterTranscriptionProvider,
+  OpenRouterVisionProvider,
 } from "./openrouter";
-import type { ChatProvider, EmbeddingProvider, TranscriptionProvider } from "./types";
+import type {
+  ChatProvider,
+  EmbeddingProvider,
+  TranscriptionProvider,
+  VisionProvider,
+} from "./types";
 
-export type { ChatProvider, EmbeddingProvider, TranscriptionProvider } from "./types";
+export type {
+  ChatProvider,
+  EmbeddingProvider,
+  TranscriptionProvider,
+  VisionProvider,
+} from "./types";
 export { isProviderTimeout, ProviderError } from "./types";
 
 /**
@@ -54,5 +65,18 @@ export function getTranscriptionProvider(): TranscriptionProvider {
     apiKey: env.OPENROUTER_API_KEY,
     baseUrl: env.OPENROUTER_BASE_URL,
     model: env.OPENROUTER_TRANSCRIBE_MODEL,
+  });
+}
+
+/**
+ * Note photos. Uses the chat model, which is the one this deployment already
+ * runs; a separate transcription model is for audio and may not accept images.
+ */
+export function getVisionProvider(): VisionProvider {
+  const env = getEnv();
+  return new OpenRouterVisionProvider({
+    apiKey: env.OPENROUTER_API_KEY,
+    baseUrl: env.OPENROUTER_BASE_URL,
+    model: env.OPENROUTER_CHAT_MODEL,
   });
 }

@@ -349,6 +349,17 @@ export const zhHant = {
     privacy: "即時語音輸入使用瀏覽器的語音服務；錄音會傳送到 AI 服務轉成文字，之後不會保留。",
     maxLength: "錄音最長 10 分鐘。",
   },
+  photo: {
+    camera: "拍照",
+    pick: "相片",
+    reading: "正在讀取相片…",
+    failed: "未能讀取這張相片。",
+    unsupported: "請使用 JPEG、PNG 或 WebP 相片。",
+    unreadable: "未能打開這張相片。請改用 JPEG；iPhone 的 HEIC 可用 Safari 再試。",
+    tooLarge: "這張相片太大。",
+    empty: "這張相片中找不到文字。",
+    privacy: "相片會傳送到 AI 服務轉成文字，之後不會保留。",
+  },
   dictation: {
     start: "語音輸入",
     stop: "停止",

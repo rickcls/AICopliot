@@ -10,12 +10,15 @@ import {
   useDictationSupported,
   type DictationLanguage,
 } from "@/components/capture/dictation-button";
+import { PhotoNote } from "@/components/capture/photo-note";
 import { VoiceRecorder } from "@/components/capture/voice-recorder";
 import { WhatsAppChat } from "@/components/capture/whatsapp-chat";
 import { useT } from "@/components/i18n-provider";
 import { Button, ErrorState, QUIET_CONTROL, Select, Spinner, Textarea } from "@/components/ui";
 import type { CaptureView } from "@/lib/capture/view";
+import type { Translate } from "@/lib/i18n/translate";
 import { MAIL_FILE, MAX_MAIL_FILE_BYTES, mailFileToCaptureText } from "@/lib/mail/file";
+import { isNotePhoto, prepareNotePhoto } from "@/lib/photo/prepare";
 import { cn } from "@/lib/utils";
 import { parseWhatsAppChat, type ParsedChat } from "@/lib/whatsapp/parse";
 
@@ -38,9 +41,9 @@ async function chatFromArchive(file: File): Promise<string | null> {
 }
 
 /**
- * Where a person tells the assistant something: type, paste, dictate, or pick
- * a file. Submitting saves the note first and then asks for suggestions, so
- * nothing typed is lost if the model fails.
+ * Where a person tells the assistant something: type, paste, dictate, photograph
+ * a note, or pick a file. Submitting saves the note first and then asks for
+ * suggestions, so nothing typed is lost if the model fails.
  *
  * A PDF or Word file goes through the ordinary upload route — three-way
  * validation, storage, indexing — into the person's personal project, and is
@@ -73,6 +76,37 @@ export function CaptureBox({
   function appendSpoken(spoken: string) {
     setDictated(true);
     setText((current) => (current ? `${current}${/\s$/.test(current) ? "" : " "}${spoken}` : spoken));
+  }
+
+  function appendPhotoText(note: string) {
+    setText((current) => (current ? `${current}${current.endsWith("\n") ? "" : "\n"}${note}` : note));
+  }
+
+  async function readPhoto(file: File) {
+    setError(null);
+    setBusy(t("photo.reading"));
+    try {
+      const prepared = await prepareNotePhoto(file);
+      const form = new FormData();
+      form.append("photo", prepared);
+      const response = await fetch("/api/read-photo", { method: "POST", body: form });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || typeof data.text !== "string" || !data.text.trim()) {
+        throw new Error(photoError(data.error, response.status, t));
+      }
+      appendPhotoText(data.text.trim());
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : "";
+      setError(
+        message === "too_large"
+          ? t("photo.tooLarge")
+          : message === "unreadable"
+            ? t("photo.unreadable")
+            : message || t("photo.failed"),
+      );
+    } finally {
+      setBusy(null);
+    }
   }
 
   async function send(
@@ -121,6 +155,11 @@ export function CaptureBox({
 
   async function captureFile(file: File) {
     setError(null);
+    if (isNotePhoto(file)) {
+      await readPhoto(file);
+      if (fileInput.current) fileInput.current.value = "";
+      return;
+    }
     // An email file: read here and captured as someone else's words, like a
     // checked Gmail or Outlook message. The file itself goes nowhere.
     if (MAIL_FILE.test(file.name)) {
@@ -195,7 +234,8 @@ export function CaptureBox({
         void submit();
       }}
       // A file can be dropped anywhere on the box — an email dragged out of
-      // Outlook arrives as a .msg, an exported chat as a .zip or .txt.
+      // Outlook arrives as a .msg, an exported chat as a .zip or .txt, a note
+      // photo as a JPEG.
       onDragOver={(event) => {
         if (!event.dataTransfer.types.includes("Files")) return;
         event.preventDefault();
@@ -300,6 +340,10 @@ export function CaptureBox({
                 onActiveChange={setListening}
                 onText={appendSpoken}
               />
+              <PhotoNote
+                disabled={busy !== null || listening}
+                onPick={(file) => void readPhoto(file)}
+              />
               <input
                 ref={fileInput}
                 type="file"
@@ -335,9 +379,10 @@ export function CaptureBox({
         </>
       )}
 
-      {dictationSupported && !chat ? (
+      {!chat ? (
         <p className="bg-sand-50/60 px-5 pb-2.5 text-xs text-sand-500">
-          {t("voice.privacy")}
+          {dictationSupported ? `${t("voice.privacy")} ` : null}
+          {t("photo.privacy")}
         </p>
       ) : null}
 
@@ -348,4 +393,17 @@ export function CaptureBox({
       ) : null}
     </form>
   );
+}
+
+function photoError(error: unknown, status: number, t: Translate): string {
+  if (status === 413 || error === "Photo is too large") return t("photo.tooLarge");
+  if (error === "No text found in that photo") return t("photo.empty");
+  if (
+    error === "Photo must be a JPEG, PNG, or WebP image" ||
+    error === "Photo type does not match the file name" ||
+    error === "Photo contents do not match the file name"
+  ) {
+    return t("photo.unsupported");
+  }
+  return typeof error === "string" && error ? error : t("photo.failed");
 }
