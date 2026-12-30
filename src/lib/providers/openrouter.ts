@@ -39,10 +39,18 @@ function timeoutError(timeoutMs: number) {
   );
 }
 
+/**
+ * Only hosts that do not collect what is sent. OpenRouter's default is "allow",
+ * which lets a host keep a request and train on it, and what goes through here
+ * is people's own files, notes, photos, and voice. It is added in `postJson`,
+ * so no call can be written without it.
+ */
+const DATA_POLICY = { data_collection: "deny" } as const;
+
 async function postJson<T>(
   url: string,
   apiKey: string,
-  body: unknown,
+  body: Record<string, unknown>,
   timeoutMs: number = DEFAULT_TIMEOUT_MS,
 ): Promise<T> {
   // The signal also covers reading the body, so a stalled stream aborts too.
@@ -57,7 +65,7 @@ async function postJson<T>(
         // Optional OpenRouter attribution headers.
         "X-Title": "ScopePilot",
       },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ ...body, provider: DATA_POLICY }),
       signal,
     });
   } catch (cause) {
