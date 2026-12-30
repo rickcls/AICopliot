@@ -8,7 +8,8 @@ export const maxDuration = 60;
 
 /**
  * One assistant turn: a bounded tool loop inside this request. It reads,
- * saves drafts, and proposes changes; it never applies or sends anything.
+ * saves drafts, and writes a change the person asked for unless it waits
+ * for Apply; it never sends.
  */
 export async function POST(request: Request) {
   try {

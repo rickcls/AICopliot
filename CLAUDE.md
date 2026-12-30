@@ -43,6 +43,31 @@ a password reset (`/api/password/forgot`, not under `/api/auth`, which the
 sign-in handler owns) and a notice when an account is created. A failed notice
 does not undo the account.
 
+## Approved, not built yet: background agent runs
+
+On 2026-12-30 the owner approved `AGENT_PLAN.md`: a person hands the assistant a
+job, leaves, and collects a cited report. None of it exists until its phase
+ships, and until then every other rule here describes the code as it is. Do not
+refuse or strip phase 1a work because this file says "never autonomous" or
+forbids loops that outlive a request: phase 1a amends those lines and adds this
+invariant with its tests.
+
+> 25. **An agent run outlives a request, never its person's control.** A run
+>     starts only from a person's click (or, from phase 3, a schedule they
+>     turned on). It is private, read with `(id, workspaceId, userId)`, and
+>     bounded by steps, active time, and cost. Every step re-checks that the
+>     person is still a member of the workspace, because no session exists in
+>     the background. A run writes only its own record, its report, and private
+>     email drafts; every task change is a proposal that waits for Apply,
+>     flagged or not. It opens only web pages that a search returned or the
+>     person typed, never a URL the model composed. The workflow engine carries
+>     ids only: documents, notes, and prompts stay in our own database. A person
+>     may have up to three runs at once; each stands alone, and no run starts,
+>     reads, or messages another.
+
+Unchanged: the app sends no drafted email, writes to no external system, runs no
+multi-agent orchestration, and answers stay cited.
+
 ## Stack
 
 | Concern | Choice |
@@ -320,9 +345,19 @@ These are the load-bearing rules. Each is covered by a test in `tests/`.
    `validateCaptureProposals` (citations, server-resolved dates). Sending the
    message is the person asking, so a proposal with no flag is applied in
    that same turn through `applyChange` and a claim on `AssistantProposal`.
-   A flagged one — the code disagrees with the date, or the new task may
-   repeat an open one — stays for Apply. History carries wording only, with
-   labels stripped.
+   A flagged one — the code disagrees with the date, the new task may repeat
+   an open one, or `check_source` — stays for Apply. **A change is written
+   unasked only when nothing but the person could have asked for it.**
+   `check_source` is set on every change once the turn has read anything that
+   could carry an instruction (attached files, or any tool other than
+   `list_my_tasks` and `find_tasks`, this turn or in the history window), and
+   on one that does not cite `U1` or cites more than `U1` and task records.
+   Code decides this from what was read, never from the question's wording:
+   word matching once let "summarise what was finished" write what a file
+   asked for. History carries wording only, with labels stripped. Each tool
+   runs inside the remaining request budget; a tool that throws is reported
+   back and the turn is still saved. Turns are capped per person (per minute,
+   per day, and by tokens) in `AssistantUsage`, which outlives the thread.
 
 ## ⚠️ Prisma drops the pgvector index on every migration
 
@@ -1013,7 +1048,10 @@ person's documents and records, no outside information or general knowledge
   (one Tavily search, snippets only). `search_web` is listed in the system
   prompt only when the composer switch is on and `TAVILY_API_KEY` is
   set; otherwise `parseStep` reports it as an unknown tool and it is not
-  run. Bad input returns text the model can correct.
+  run. Bad input returns text the model can correct. A tool is given the
+  remaining request budget (`timeoutMs`); `draft_email` spends that budget
+  across its calls and skips the repair when too little remains. A thrown
+  tool error comes back as text, so the turn still saves.
 - **Web search is a composer switch, off by default.** The chip lives on the
   assistant page (`aria-pressed`, 「搜尋網頁」 / "Search the web") and stays
   as set while the page is open. The page reads whether the key is set and
@@ -1023,16 +1061,26 @@ person's documents and records, no outside information or general knowledge
   `rel="noopener noreferrer"`). Document chips stay inside the app.
 - **What a turn stores:** the answer, the public form of each cited source
   (enough to link — passage, task, note, draft, project, web page), the tool
-  trace shown as "What it looked up", the general flag, draft ids, and
-  proposals.
+  trace shown as "What it looked up", the general flag, draft ids,
+  proposals, and the tokens the provider reported for the turn.
 - **A typed instruction is carried out in the same turn.** Creating a task,
   changing its priority, due date, or status, and adding a comment are
   proposals through the capture validator. Tasks that share a word with the
   question are already labelled `T` in the opening message, and `find_tasks`
   covers a name that was not. A proposal with no flag is applied before the
-  reply is returned, through `applyChange`. A possible duplicate, or a date
-  the code disagrees with, stays pending for Apply. The tools themselves
-  still do not write a task.
+  reply is returned, through `applyChange`. A possible duplicate, a date the
+  code disagrees with, or a `check_source` change stays pending for Apply —
+  so after a file, note, web page, or draft has been read, the person presses
+  Apply, and a new conversation starts clean. The tools themselves still do
+  not write a task.
+- **Usage is capped per person.** `reserveAssistantTurn` writes an
+  `AssistantUsage` row, then counts the person's other rows in the last minute
+  and day and their tokens in the last day. Over `ASSISTANT_TURNS_PER_MINUTE`
+  (10), `ASSISTANT_TURNS_PER_DAY` (80), or `ASSISTANT_TOKENS_PER_DAY`
+  (200,000) it removes the row and the route returns 429. Writing before
+  counting stops a burst of parallel requests passing one check; the row has
+  no tie to a thread, so deleting a conversation gives nothing back; and the
+  tokens are recorded even when the turn fails part-way.
 - **A question can be pinned in the composer** to one project and to
   documents — files attached (picker or drop) or chosen from the indexed
   ones. Both live above the keyed conversation, like the web switch, so they

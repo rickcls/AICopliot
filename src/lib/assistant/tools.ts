@@ -8,7 +8,14 @@ import { getEnv } from "@/lib/env";
 import { activityOf, getMyOpenTasks, type MyOpenTask } from "@/lib/pm/my-work";
 import { daysSinceActivity, isStale, officialRecordWhere } from "@/lib/pm/rules";
 import { bucketMyTasks, rankTasks } from "@/lib/pm/today";
-import { getEmbeddingProvider, type ChatProvider, type EmbeddingProvider } from "@/lib/providers";
+import {
+  getEmbeddingProvider,
+  getWritingProvider,
+  trackUsage,
+  type ChatProvider,
+  type EmbeddingProvider,
+  type TokenUsage,
+} from "@/lib/providers";
 import { hasGroundingEvidence } from "@/lib/rag/ranking";
 import { retrieveChunks } from "@/lib/rag/retrieve";
 import { SourceRegistry, TASK_FILTERS, type ToolName } from "@/lib/assistant/protocol";
@@ -36,6 +43,9 @@ export interface ToolContext {
    * ones searched; otherwise a chosen project bounds documents and tasks.
    */
   scope: { projectId: string | null; documentIds: string[] };
+  /** Remaining request budget. A tool that would not fit is not started. */
+  timeoutMs?: number;
+  onUsage?: (usage: TokenUsage) => void;
 }
 
 export interface ToolOutcome {
@@ -103,7 +113,7 @@ async function searchDocuments(ctx: ToolContext, input: z.infer<typeof inputs.se
   let chunks: { id: string; documentId: string; filename: string; content: string; pageNumber: number | null }[] = [];
   try {
     const embeddings = ctx.embeddings ?? getEmbeddingProvider();
-    const [vector] = await embeddings.embed([input.query]);
+    const [vector] = await embeddings.embed([input.query], { timeoutMs: ctx.timeoutMs });
     const retrieved = await retrieveChunks(workspaceId, vector, input.query, 6, projectId, pinned ? attached : null);
     const minScore = getEnv().RAG_MIN_SCORE;
     // Attached files are the evidence the person chose, so "summarise this"
@@ -246,6 +256,12 @@ async function searchNotes(ctx: ToolContext, input: z.infer<typeof inputs.search
 
 async function writeDraft(ctx: ToolContext, input: z.infer<typeof inputs.draft_email>): Promise<ToolOutcome> {
   const task = input.task ? ctx.registry.get(input.task) : undefined;
+  let chat = ctx.writer;
+  // Tests inject a fake writer, or mock draftEmail and pass neither. Production
+  // leaves writer unset, so the writing model is resolved here and its tokens
+  // counted on the turn.
+  if (!chat && ctx.onUsage) chat = getWritingProvider();
+  if (chat && ctx.onUsage) chat = trackUsage(chat, ctx.onUsage);
   const draft = await draftEmail(
     ctx.access,
     {
@@ -255,7 +271,7 @@ async function writeDraft(ctx: ToolContext, input: z.infer<typeof inputs.draft_e
       taskId: task?.kind === "task" ? task.taskId : undefined,
       language: "auto",
     },
-    ctx.writer ? { chat: ctx.writer } : {},
+    { ...(chat ? { chat } : {}), timeoutMs: ctx.timeoutMs },
   );
   ctx.draftIds.push(draft.id);
   const source = ctx.registry.add("D", `draft:${draft.id}`, (label) => ({
@@ -317,7 +333,7 @@ async function searchWeb(ctx: ToolContext, input: { query: string }): Promise<To
         include_raw_content: false,
         include_images: false,
       }),
-      signal: AbortSignal.timeout(8_000),
+      signal: AbortSignal.timeout(Math.min(8_000, ctx.timeoutMs ?? 8_000)),
     });
     if (!response.ok) return { text: "Web search failed.", summary: "failed" };
     payload = await response.json();
@@ -353,26 +369,47 @@ async function searchWeb(ctx: ToolContext, input: { query: string }): Promise<To
   return { text: blocks.join("\n\n"), summary: String(hits.length) };
 }
 
-/** Runs one tool. Bad input comes back as text the model can correct, not an exception. */
+const TOOL_FAILED: ToolOutcome = {
+  text: "The tool failed. Continue with what you have, or answer.",
+  summary: "failed",
+};
+
+/**
+ * Runs one tool. Bad input comes back as text the model can correct, not an
+ * exception. A thrown error is the same: the turn still answers with what
+ * the other lookups found, instead of losing the whole reply.
+ */
 export async function runTool(tool: ToolName, rawInput: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutcome> {
   const parsed = inputs[tool].safeParse(rawInput);
   if (!parsed.success) {
     return { text: `Invalid input for ${tool}: ${parsed.error.issues[0]?.message ?? "check the shape"}.`, summary: "invalid input" };
   }
+  try {
+    return await runParsedTool(tool, parsed.data, ctx);
+  } catch {
+    return TOOL_FAILED;
+  }
+}
+
+async function runParsedTool(
+  tool: ToolName,
+  data: z.infer<(typeof inputs)[ToolName]>,
+  ctx: ToolContext,
+): Promise<ToolOutcome> {
   switch (tool) {
     case "search_documents":
-      return searchDocuments(ctx, parsed.data as z.infer<typeof inputs.search_documents>);
+      return searchDocuments(ctx, data as z.infer<typeof inputs.search_documents>);
     case "list_my_tasks":
-      return listMyTasks(ctx, parsed.data as z.infer<typeof inputs.list_my_tasks>);
+      return listMyTasks(ctx, data as z.infer<typeof inputs.list_my_tasks>);
     case "find_tasks":
-      return findTasks(ctx, parsed.data as z.infer<typeof inputs.find_tasks>);
+      return findTasks(ctx, data as z.infer<typeof inputs.find_tasks>);
     case "get_task":
-      return getTask(ctx, parsed.data as z.infer<typeof inputs.get_task>);
+      return getTask(ctx, data as z.infer<typeof inputs.get_task>);
     case "search_notes":
-      return searchNotes(ctx, parsed.data as z.infer<typeof inputs.search_notes>);
+      return searchNotes(ctx, data as z.infer<typeof inputs.search_notes>);
     case "draft_email":
-      return writeDraft(ctx, parsed.data as z.infer<typeof inputs.draft_email>);
+      return writeDraft(ctx, data as z.infer<typeof inputs.draft_email>);
     case "search_web":
-      return searchWeb(ctx, parsed.data as z.infer<typeof inputs.search_web>);
+      return searchWeb(ctx, data as z.infer<typeof inputs.search_web>);
   }
 }

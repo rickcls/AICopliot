@@ -132,6 +132,17 @@ describe("assistant tools", () => {
     expect(mockDraft.mock.calls[0][1]).toMatchObject({ purpose: "follow_up", keyPoints: "chase the quote" });
   });
 
+  it("gives a draft the remaining time, and keeps the turn if drafting throws", async () => {
+    mockDraft.mockRejectedValue(new Error("writer timed out"));
+    const ctx = { ...context(), timeoutMs: 12_000 };
+    const outcome = await runTool("draft_email", { purpose: "follow_up", key_points: "chase the quote" }, ctx);
+
+    expect(mockDraft.mock.calls[0][2]).toMatchObject({ timeoutMs: 12_000 });
+    expect(outcome.summary).toBe("failed");
+    expect(outcome.text).toContain("The tool failed");
+    expect(ctx.draftIds).toEqual([]);
+  });
+
   it("labels https hits as W and drops anything that is not https", async () => {
     mockEnv.mockReturnValue({ RAG_MIN_SCORE: 0.25, TAVILY_API_KEY: "tavily-test" });
     const fetchMock = vi.fn(async () =>

@@ -113,6 +113,26 @@ describe("draftEmail", () => {
     );
     expect(draft.flags).toEqual([]);
   });
+
+  it("honours a time budget and skips the repair when too little remains", async () => {
+    let now = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const chat = {
+      modelName: "writer",
+      complete: vi.fn(async (_messages: unknown, _options?: { timeoutMs?: number }) => {
+        now = 8_000;
+        return "not json";
+      }),
+    };
+
+    await expect(
+      service.draftEmail(access, { purpose: "update", keyPoints: "x", language: "en" }, { chat, timeoutMs: 10_000 }),
+    ).rejects.toMatchObject({ status: 422 });
+
+    expect(chat.complete).toHaveBeenCalledTimes(1);
+    expect(chat.complete.mock.calls[0][1]).toMatchObject({ timeoutMs: 10_000 });
+    vi.restoreAllMocks();
+  });
 });
 
 describe("writing style", () => {

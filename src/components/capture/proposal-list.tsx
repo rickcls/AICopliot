@@ -390,6 +390,7 @@ function ProposalRow({
           <Badge tone="warning">{t("capture.flagDuplicate")}</Badge>
         ) : null}
         {proposal.flags.includes("date_check") ? <Badge tone="warning">{t("capture.flagDate")}</Badge> : null}
+        {proposal.flags.includes("check_source") ? <Badge tone="warning">{t("capture.flagCheckSource")}</Badge> : null}
 
         <div className="flex shrink-0 items-center gap-1.5">
           {proposal.state === "pending" ? (

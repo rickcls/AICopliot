@@ -65,28 +65,38 @@ async function fallbackLanguage(userId: string): Promise<ReplyLanguage> {
   return (await getUserPreferences(userId))?.locale === "en" ? "en" : "zh-Hant";
 }
 
+/** A repair call is skipped when less than this remains of the caller's budget. */
+const MIN_REPAIR_MS = 5_000;
+
 async function completeJson<T>(
   chat: ChatProvider,
   system: string,
   user: string,
   parse: (raw: string) => T | null,
   maxTokens: number,
+  timeoutMs?: number,
 ): Promise<T | null> {
+  const started = Date.now();
+  const left = () => (timeoutMs === undefined ? undefined : Math.max(1, timeoutMs - (Date.now() - started)));
   const messages = [
     { role: "system" as const, content: system },
     { role: "user" as const, content: user },
   ];
-  const options = { jsonMode: true, temperature: 0.3, maxTokens, reasoning: false };
+  const options = { jsonMode: true, temperature: 0.3, maxTokens, reasoning: false, timeoutMs: left() };
   const first = await chat.complete(messages, options);
   const parsed = parse(first);
   if (parsed) return parsed;
+  const remaining = left();
+  // The assistant shares one request with this draft. A repair that cannot
+  // finish inside the remaining budget is skipped so the turn can still save.
+  if (remaining !== undefined && remaining < MIN_REPAIR_MS) return null;
   const second = await chat.complete(
     [
       ...messages,
       { role: "assistant" as const, content: first },
       { role: "user" as const, content: "Reply with only the one JSON object described." },
     ],
-    options,
+    { ...options, timeoutMs: remaining },
   );
   return parse(second);
 }
@@ -134,7 +144,7 @@ export async function saveWritingStyle(
 /** Describes the person's tone from their samples. The result is theirs to edit. */
 export async function deriveStyleProfile(
   userId: string,
-  deps: { chat?: ChatProvider } = {},
+  deps: { chat?: ChatProvider; timeoutMs?: number } = {},
 ): Promise<WritingStyleView> {
   const style = await getWritingStyle(userId);
   if (style.samples.length < 2) {
@@ -147,6 +157,7 @@ export async function deriveStyleProfile(
     buildStyleProfileMessage(style.samples, language),
     parseWith(modelStyleProfileSchema),
     1200,
+    deps.timeoutMs,
   );
   if (!result) throw new EmailError("The model returned a malformed description twice. Try again.", 422);
   const profile = language === "zh-Hant" ? toTraditional(result.profile) : result.profile;
@@ -174,7 +185,7 @@ export interface DraftInput {
 export async function draftEmail(
   access: WorkspaceAccess,
   input: DraftInput,
-  deps: { chat?: ChatProvider } = {},
+  deps: { chat?: ChatProvider; timeoutMs?: number } = {},
 ): Promise<EmailDraftView> {
   const style = await getWritingStyle(access.userId);
 
@@ -236,6 +247,7 @@ export async function draftEmail(
     }),
     parseWith(modelEmailDraftSchema),
     3000,
+    deps.timeoutMs,
   );
   if (!result) throw new EmailError("The model returned a malformed draft twice. Try again.", 422);
 

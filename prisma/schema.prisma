@@ -58,6 +58,7 @@ model User {
   emailDrafts        EmailDraft[]
   integrations       IntegrationAccount[]
   assistantThreads   AssistantThread[]
+  assistantUsage     AssistantUsage[]
   assistantProposals AssistantProposal[]
 
   accounts                 Account[]
@@ -159,6 +160,7 @@ model Workspace {
   taskSuggestions         TaskSuggestion[]
   emailDrafts             EmailDraft[]
   assistantThreads        AssistantThread[]
+  assistantUsage          AssistantUsage[]
   assistantProposals      AssistantProposal[]
 
   @@index([ownerId])
@@ -1364,6 +1366,11 @@ model AssistantMessage {
   draftIds  String[] @default([])
   modelName String?
   latencyMs Int?
+  /// Token counts summed across every model call in the turn, when the
+  /// provider reported them. Null on a person's message, and on an older turn.
+  promptTokens     Int?
+  completionTokens Int?
+  totalTokens      Int?
   createdAt DateTime @default(now())
 
   thread    AssistantThread     @relation(fields: [threadId], references: [id], onDelete: Cascade)
@@ -1401,4 +1408,19 @@ model AssistantProposal {
 
   @@index([workspaceId, userId, state])
   @@index([messageId, position])
+}
+
+/// One assistant turn, counted against the person's caps. Kept apart from the
+/// thread, so deleting a conversation does not give the allowance back.
+model AssistantUsage {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String
+  totalTokens Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, userId, createdAt])
 }

@@ -118,4 +118,24 @@ describe("provider time limit", () => {
       reasoning: { enabled: false },
     });
   });
+
+  it("reports the tokens the provider counted", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              choices: [{ message: { content: "{}" } }],
+              usage: { prompt_tokens: 9, completion_tokens: 4, total_tokens: 13 },
+            }),
+          ),
+      ),
+    );
+    const seen: { promptTokens: number; completionTokens: number; totalTokens: number }[] = [];
+
+    await provider.complete(messages, { onUsage: (usage) => seen.push(usage) });
+
+    expect(seen).toEqual([{ promptTokens: 9, completionTokens: 4, totalTokens: 13 }]);
+  });
 });

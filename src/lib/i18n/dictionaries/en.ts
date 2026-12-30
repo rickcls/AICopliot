@@ -266,6 +266,7 @@ export const en = {
     personalProject: "Your personal project",
     flagDuplicate: "Similar task exists",
     flagDate: "Check the date",
+    flagCheckSource: "Check before applying",
     sources: "From your note",
     fieldTitle: "Title",
     fieldProject: "Project",
