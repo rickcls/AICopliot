@@ -1,8 +1,9 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
-import { agentActions, agentSystemPrompt } from "@/lib/agent/prompt";
+import { agentActions, agentSystemPrompt, isAgentTool } from "@/lib/agent/prompt";
 import { isLive, LIVE_STATES, reachedLimit, type RunLimit } from "@/lib/agent/run-state";
+import { runAgentTool } from "@/lib/agent/tools";
 import {
   buildOpeningMessage,
   finalizeAnswer,
@@ -14,7 +15,7 @@ import {
   readsOutsideContent,
   type ToolName,
 } from "@/lib/assistant/protocol";
-import { describeInput, type AssistantStep } from "@/lib/assistant/service";
+import { describeInput, describeStepInput, type AssistantStep } from "@/lib/assistant/service";
 import { runTool as runWorkspaceTool, type ToolContext } from "@/lib/assistant/tools";
 import { AuthError, requireWorkspaceAccess } from "@/lib/auth-guard";
 import { tasksMatchingText } from "@/lib/capture/candidates";
@@ -47,6 +48,8 @@ export interface AdvanceDeps {
   embeddings?: EmbeddingProvider;
   now?: () => Date;
   runTool?: typeof runWorkspaceTool;
+  /** The network, for reading a web page. */
+  fetch?: typeof fetch;
 }
 
 export type AdvanceOutcome = "continue" | "stop";
@@ -73,6 +76,9 @@ const MODEL_TIMEOUT_MS = 90_000;
 const TOOL_TIMEOUT_MS = 90_000;
 const RECENT_STEPS = 6;
 const MAX_PLAN_ITEMS = 7;
+/** A report with a table needs more room than a chat answer. */
+const MAX_REPLY_TOKENS = 6000;
+const MAX_TYPED_PAGES = 5;
 /** Steps the person is not shown as lookups. */
 const NOT_LOOKUPS = ["plan", "read_source", "invalid", "unknown"];
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -117,6 +123,19 @@ async function accessFor(run: Run) {
 }
 
 type Access = Awaited<ReturnType<typeof accessFor>>;
+
+/** The web pages a person wrote into the job: the only addresses a run takes from words. */
+export function typedPages(goal: string): string[] {
+  const found = goal.match(/https:\/\/[^\s<>"'`，。、（）【】「」]+/g) ?? [];
+  const pages = found.flatMap((raw) => {
+    try {
+      return [new URL(raw.replace(/[.,;:!?)\]}]+$/, "")).toString()];
+    } catch {
+      return [];
+    }
+  });
+  return [...new Set(pages)].slice(0, MAX_TYPED_PAGES);
+}
 
 /** What the first step tells the model, with every source in it labelled. */
 async function buildRunOpening(
@@ -199,6 +218,17 @@ async function buildRunOpening(
       }),
   }));
 
+  const pages = (context.webSearch ? typedPages(run.goal) : []).map((url) => {
+    const source = registry.add("W", `web:${url}`, (label) => ({
+      label,
+      kind: "web" as const,
+      title: url,
+      url,
+      excerpt: "",
+    }));
+    return { label: source.label, url };
+  });
+
   return buildOpeningMessage({
     today: context.today,
     weekday: WEEKDAYS[(today.getUTCDay() + 6) % 7],
@@ -209,11 +239,12 @@ async function buildRunOpening(
     scope: { project: projectLabels.find((project) => project.id === context.projectId) ?? null, attached },
     history: [],
     question: run.goal,
+    pages,
   });
 }
 
 function labelsIn(text: string): string {
-  return [...new Set(text.match(/\b[STNDW]\d{1,3}\b/g) ?? [])].slice(0, 12).join(", ");
+  return [...new Set(text.match(/\b[STNDWFXMRQK]\d{1,3}\b/g) ?? [])].slice(0, 24).join(", ");
 }
 
 /**
@@ -276,7 +307,11 @@ function sourceText(registry: SourceRegistry, label: string): string | null {
     case "task":
       return `[${label}] ${source.facts}`;
     case "web":
-      return `[${label}] ${source.title}\n${source.url}\n${source.excerpt}`;
+      return `[${label}] ${source.title}\n${source.url}\n${source.excerpt}${source.text ? "\n(Use read_page to read the page again.)" : ""}`;
+    case "record":
+      return `[${label}]\n${source.content}`;
+    case "file":
+      return `[${label}] ${source.name} (use read_document to read it)`;
     default:
       return null;
   }
@@ -373,7 +408,7 @@ async function takeStep(
   const raw = await chat.complete(messages, {
     jsonMode: true,
     temperature: 0,
-    maxTokens: 4000,
+    maxTokens: MAX_REPLY_TOKENS,
     reasoning: false,
     timeoutMs: MODEL_TIMEOUT_MS,
   });
@@ -440,7 +475,7 @@ async function takeStep(
     );
     const trace: AssistantStep[] = lookups.map((item) => ({
       tool: item.tool,
-      input: describeInput((item.input ?? {}) as Record<string, unknown>),
+      input: describeStepInput((item.input ?? {}) as Record<string, unknown>),
       summary: item.summary,
     }));
     const finishedAt = clock();
@@ -545,9 +580,11 @@ async function takeStep(
     },
   };
   const callTool = deps.runTool ?? runWorkspaceTool;
-  const outcome = await callTool(step.tool as ToolName, step.input, toolContext).catch(() => ({
-    text: "The tool failed. Continue with what you have, or answer.",
-    summary: "failed",
-  }));
+  const outcome = isAgentTool(action)
+    ? await runAgentTool(action, step.input, { ...toolContext, webSearch: context.webSearch, fetch: deps.fetch })
+    : await callTool(step.tool as ToolName, step.input, toolContext).catch(() => ({
+        text: "The tool failed. Continue with what you have, or answer.",
+        summary: "failed",
+      }));
   return record({ tool: action, input: step.input, summary: outcome.summary, resultText: outcome.text });
 }

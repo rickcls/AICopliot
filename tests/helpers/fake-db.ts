@@ -17,7 +17,8 @@ function matches(row: Row, where: Row = {}): boolean {
     if ("in" in condition) return (condition.in as unknown[]).includes(value);
     if ("not" in condition) return value !== condition.not;
     if ("gte" in condition) return (value as Date) >= (condition.gte as Date);
-    return value === condition;
+    // A filter through a relation, stored on the row as the related record.
+    return isPlain(value) && matches(value, condition);
   });
 }
 

@@ -1,4 +1,5 @@
 import "server-only";
+import type { ReportView } from "@/lib/agent/view";
 import type { Prisma } from "@/generated/prisma/client";
 import { getUserPreferences, type SessionUser, type WorkspaceAccess } from "@/lib/auth-guard";
 import {
@@ -122,6 +123,8 @@ export interface AssistantMessageView {
   drafts: EmailDraftView[];
   proposals: CaptureProposalView[];
   createdAt: string;
+  /** Present on the message that is a background job's report. */
+  report?: ReportView;
 }
 
 function scope(access: WorkspaceAccess) {
@@ -192,6 +195,17 @@ export function describeInput(input: Record<string, unknown>): string {
     .filter((value) => typeof value === "string" || typeof value === "number")
     .join(" · ")
     .slice(0, 120);
+}
+
+/** A lookup's input as the person reads it: words, not labels or part numbers. */
+export function describeStepInput(input: Record<string, unknown>): string {
+  return describeInput(
+    Object.fromEntries(
+      Object.entries(input).filter(
+        ([key, value]) => key !== "part" && !(typeof value === "string" && /^[A-Z]\d{1,3}$/.test(value)),
+      ),
+    ),
+  );
 }
 
 export async function runAssistantTurn(

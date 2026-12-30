@@ -101,7 +101,7 @@ describe("SourceRegistry", () => {
 describe("finalizeAnswer", () => {
   it("drops labels the run never issued and keeps the rest as citations", () => {
     const result = finalizeAnswer("Valid until 30 Nov [S1, S9]. Due 20 Oct [T7].", [], false, registry(), "en");
-    expect(result.content).toBe("Valid until 30 Nov [S1]. Due 20 Oct .");
+    expect(result.content).toBe("Valid until 30 Nov [S1]. Due 20 Oct.");
     expect(result.used).toEqual(["S1"]);
     expect(result.general).toBe(false);
   });

@@ -54,7 +54,7 @@ function headingText(line: string): string | null {
 
 const INLINE_TOKEN = /`([^`]+)`|\*\*([^*]+)\*\*/g;
 
-function parseInlines(text: string, knownLabels: ReadonlySet<string>): Inline[] {
+export function parseInlines(text: string, knownLabels: ReadonlySet<string>): Inline[] {
   const inlines: Inline[] = [];
   let cursor = 0;
 

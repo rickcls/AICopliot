@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { withReports } from "@/lib/agent/report-service";
 import { handleRouteError } from "@/lib/api";
 import { deleteThread, getThread } from "@/lib/assistant/service";
 import { requireWorkspace } from "@/lib/auth-guard";
@@ -14,7 +15,7 @@ export async function GET(_request: Request, { params }: Params) {
     const { id } = await params;
     const thread = await getThread(access, id);
     if (!thread) return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
-    return NextResponse.json({ thread });
+    return NextResponse.json({ thread: { ...thread, messages: await withReports(access, id, thread.messages) } });
   } catch (error) {
     return handleRouteError(error, "GET /api/assistant/threads/[id]");
   }

@@ -353,7 +353,7 @@ function AssistantConversation({
   const examples = [t("assistant.example1"), t("assistant.example2"), t("assistant.example3")];
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[14rem_minmax(0,1fr)]">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[14rem_minmax(0,1fr)]">
       <aside className="space-y-2">
         <LinkButton href="/assistant" variant="secondary" className="w-full justify-start">
           <Plus className="size-4" aria-hidden />
@@ -533,6 +533,7 @@ function AssistantConversation({
             </SegmentedControl>
             <p className="text-xs text-sand-500">
               {jobRunning ? t("assistant.run.busyThread") : mode === "job" ? t("assistant.jobHint") : null}
+              {webSearch && !jobRunning ? ` ${t("assistant.webHint")}` : null}
             </p>
           </div>
           <label htmlFor={inputId} className="sr-only">
@@ -607,7 +608,7 @@ function AssistantConversation({
               <FilterChip
                 pressed={webSearch}
                 disabled={!webSearchAvailable || busy}
-                title={webSearchAvailable ? undefined : t("assistant.webUnavailable")}
+                title={webSearchAvailable ? t("assistant.webHint") : t("assistant.webUnavailable")}
                 onClick={() => onWebSearchChange(!webSearch)}
               >
                 {webSearchAvailable ? t("assistant.webSearch") : t("assistant.webUnavailable")}

@@ -17,6 +17,8 @@ export function sourceHref(source: PublicSource): string {
       return `/projects/${source.projectId}`;
     case "web":
       return source.url;
+    case "record":
+      return source.href;
   }
 }
 
@@ -34,6 +36,8 @@ export function sourceTitle(source: PublicSource): string {
       return source.name;
     case "web":
       return `${source.title}\n${source.url}`;
+    case "record":
+      return `${source.title}\n${source.excerpt}`;
   }
 }
 
@@ -66,7 +70,7 @@ export function AnswerText({ content, sources }: { content: string; sources: Pub
 const CHIP =
   "mx-0.5 inline-flex rounded bg-sand-100 px-1 align-baseline font-mono text-[11px] text-sand-600 hover:bg-sand-200 hover:text-sand-900";
 
-function Citation({ source, label }: { source: PublicSource; label: string }) {
+export function Citation({ source, label }: { source: PublicSource; label: string }) {
   if (source.kind === "web") {
     return (
       <a href={source.url} target="_blank" rel="noopener noreferrer" title={sourceTitle(source)} className={CHIP}>

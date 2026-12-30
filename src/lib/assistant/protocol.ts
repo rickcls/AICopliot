@@ -101,7 +101,7 @@ export const ASSISTANT_SYSTEM_PROMPT = assistantSystemPrompt(false);
 const stepSchema = z.object({
   action: z.string().trim().min(1).max(40),
   input: z.record(z.string(), z.unknown()).catch({}).optional(),
-  answer: z.string().max(8000).optional(),
+  answer: z.string().max(24_000).optional(),
   citations: z.array(z.string().trim().max(12)).max(60).catch([]).optional(),
   general: z.boolean().catch(false).optional(),
   proposals: z.array(z.unknown()).max(40).catch([]).optional(),
@@ -182,8 +182,22 @@ export type AssistantSource =
   | { label: string; kind: "note"; captureId: string; content: string }
   | { label: string; kind: "draft"; draftId: string; subject: string }
   | { label: string; kind: "project"; projectId: string; name: string }
-  | { label: string; kind: "web"; title: string; url: string; excerpt: string }
+  | {
+      label: string;
+      kind: "web";
+      title: string;
+      url: string;
+      excerpt: string;
+      /** The page's text, once a background run has read it. */
+      text?: string;
+    }
+  /** An official project record a background run read for a status report. */
+  | { label: string; kind: "record"; record: RecordKind; title: string; href: string; content: string }
+  /** A file a run listed and may read. A handle, never evidence for a fact. */
+  | { label: string; kind: "file"; documentId: string; name: string; projectName: string | null }
   | { label: string; kind: "question"; content: string };
+
+export type RecordKind = "summary" | "milestone" | "risk" | "dependency" | "requirement" | "note";
 
 /** What a stored message keeps of each cited source: enough to link, no bulk text. */
 export type PublicSource =
@@ -192,7 +206,8 @@ export type PublicSource =
   | { label: string; kind: "note"; captureId: string; excerpt: string }
   | { label: string; kind: "draft"; draftId: string; subject: string }
   | { label: string; kind: "project"; projectId: string; name: string }
-  | { label: string; kind: "web"; title: string; url: string; excerpt: string };
+  | { label: string; kind: "web"; title: string; url: string; excerpt: string }
+  | { label: string; kind: "record"; record: RecordKind; title: string; href: string; excerpt: string };
 
 export interface RegistrySnapshot {
   sources: AssistantSource[];
@@ -284,6 +299,7 @@ export function foundSoFar(registry: SourceRegistry, language: ReplyLanguage): s
       case "draft":
         return [`- ${source.subject} [${source.label}]`];
       case "web":
+      case "record":
         return [`- ${source.title} [${source.label}]`];
       default:
         return [];
@@ -301,22 +317,25 @@ export function finalizeAnswer(
   language: ReplyLanguage,
 ): { content: string; used: string[]; general: boolean } {
   const used = new Set<string>();
-  const content = answer.replace(LABEL_GROUP, (_match, group: string) => {
+  // The space before a removed label goes with it, so "rates ；" is not left.
+  const content = answer.replace(new RegExp(`( ?)${LABEL_GROUP.source}`, "g"), (_match, space: string, group: string) => {
     const kept = group
       .split(/\s*[,，、]\s*/)
       .filter((label) => {
         const source = registry.get(label);
-        return source !== undefined && source.kind !== "question";
+        return source !== undefined && source.kind !== "question" && source.kind !== "file";
       });
     kept.forEach((label) => used.add(label));
-    return kept.length > 0 ? `[${kept.join(", ")}]` : "";
+    return kept.length > 0 ? `${space}[${kept.join(", ")}]` : "";
   });
   for (const label of extraCitations) {
     const source = registry.get(label);
-    if (source && source.kind !== "question") used.add(label);
+    if (source && source.kind !== "question" && source.kind !== "file") used.add(label);
   }
   const evidence = [...used].filter((label) => registry.get(label)?.kind !== "project");
-  const text = content.replace(/[ \t]+\n/g, "\n").replace(/ {2,}/g, " ").trim();
+  // Spaces at the start of a line are a report's nested list; only gaps left
+  // by a removed label are closed up.
+  const text = content.replace(/[ \t]+\n/g, "\n").replace(/(?<=\S) {2,}/g, " ").trim();
   return {
     content: language === "zh-Hant" ? toTraditional(text) : text,
     used: [...used],
@@ -351,6 +370,17 @@ export function toPublicSources(registry: SourceRegistry, labels: string[]): Pub
         return [{ label, kind: "project", projectId: source.projectId, name: source.name }];
       case "web":
         return [{ label, kind: "web", title: source.title, url: source.url, excerpt: source.excerpt }];
+      case "record":
+        return [
+          {
+            label,
+            kind: "record",
+            record: source.record,
+            title: source.title,
+            href: source.href,
+            excerpt: source.content.replace(/\s+/g, " ").slice(0, 240),
+          },
+        ];
       default:
         return [];
     }
@@ -397,7 +427,10 @@ export function validateAssistantProposals(
       case "question":
       case "document":
       case "note":
+      case "record":
         return [{ label: source.label, text: source.content }];
+      case "web":
+        return [{ label: source.label, text: source.text ?? source.excerpt }];
       case "task":
         return [{ label: source.label, text: source.facts }];
       default:
@@ -437,6 +470,7 @@ export function buildOpeningMessage({
   history,
   question,
   scope = { project: null, attached: [] },
+  pages = [],
 }: {
   today: string;
   weekday: string;
@@ -447,6 +481,8 @@ export function buildOpeningMessage({
   tasks: { label: string; line: string }[];
   history: { role: "user" | "assistant"; content: string }[];
   question: string;
+  /** Web pages the person typed, already labelled, that a run may read. */
+  pages?: { label: string; url: string }[];
   /**
    * What the person pinned the question to in the composer: a project, and
    * the files they attached, already read and labelled, grouped by file.
@@ -483,6 +519,9 @@ export function buildOpeningMessage({
           ]),
           "",
         ]
+      : []),
+    ...(pages.length
+      ? ["PAGES THE PERSON GAVE (read them with read_page):", ...pages.map((page) => `[${page.label}] ${page.url}`), ""]
       : []),
     "PROJECTS:",
     projects.length

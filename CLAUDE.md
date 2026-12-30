@@ -1130,8 +1130,28 @@ conversation of its own. `src/lib/agent/`:
   drafts, so it renders and applies like any answer. Nothing a run proposes is
   applied, flagged or not.
 - **Locally** the workflow runs inside the app; no Vercel account is needed.
-  Both migrations for it (`20261230000100`, `20261230000200`) must be applied
-  before the code is deployed.
+  The migrations for it (`20261230000100`, `20261230000200`,
+  `20261230000300`) must be applied before the code is deployed.
+- **Jobs have tools the instant assistant does not** (`tools.ts`,
+  `prompt.ts`): `list_documents` (`F` labels, a handle and never evidence),
+  `read_document` (whole files a part at a time, `S` labels), `project_status`
+  (the same official records as project chat plus recent task notes), and
+  `read_page` (Tavily Extract). Each re-scopes what it reads from the label it
+  was given. `read_page` takes only a `W` label — from a search, or an https
+  address in the job's own words — so the model can never compose a URL, and
+  it follows the web-search switch.
+- **A report is the finishing answer, checked by rules** (`report.ts`, pure).
+  Every paragraph, list item, and table row cites something or is marked as
+  not from the person's files, and each amount and date must be in what it
+  cites — Arabic or Chinese numerals, in any of the usual date forms. A `D`
+  label (a draft the job wrote) is somewhere to point but proves no figure.
+  Marks are computed when the report is read, from the run's registry; only
+  `reportDocumentId` is stored. **The check is narrow:** it cannot judge a
+  statement with no figure in it, and a lone digit is not checked.
+- **"Save as document"** writes the report through `storeDocument` into the
+  job's project, else the person's own, once, with labels as footnotes and the
+  marks listed. Colleagues can then read it, which the confirmation says first;
+  a private captured note is named in its footnote and never quoted there.
 
 ## Email, WhatsApp, and voice notes
 

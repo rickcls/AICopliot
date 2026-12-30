@@ -291,7 +291,8 @@ model Document {
   chunks           DocumentChunk[]
   tasks            TaskDocument[]
 
-  captures Capture[]
+  captures  Capture[]
+  agentRuns AgentRun[]
 
   @@index([workspaceId, status])
   @@index([workspaceId, createdAt])
@@ -1465,6 +1466,8 @@ model AgentRun {
   totalTokens   Int           @default(0)
   /// The assistant message holding the report, once done.
   messageId     String?
+  /// The report, once the person has kept it as a document.
+  reportDocumentId String?
   workflowRunId String?
   errorCode     String?
   modelName     String
@@ -1473,10 +1476,11 @@ model AgentRun {
   createdAt     DateTime      @default(now())
   finishedAt    DateTime?
 
-  workspace Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  thread    AssistantThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
-  steps     AgentRunStep[]
+  workspace      Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  thread         AssistantThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  reportDocument Document?       @relation(fields: [reportDocumentId], references: [id], onDelete: SetNull)
+  steps          AgentRunStep[]
 
   @@index([workspaceId, userId, createdAt])
   @@index([threadId])

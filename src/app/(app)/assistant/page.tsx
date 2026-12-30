@@ -1,4 +1,5 @@
 import { AssistantWorkspace } from "@/components/assistant/assistant-workspace";
+import { withReports } from "@/lib/agent/report-service";
 import { getThreadRun, getThreadRunStates } from "@/lib/agent/service";
 import { PageHeader } from "@/components/ui";
 import { getThread, listThreads } from "@/lib/assistant/service";
@@ -24,9 +25,10 @@ export default async function AssistantPage({
     getCaptureProjectOptions(access),
   ]);
 
-  const [run, runStates] = await Promise.all([
+  const [run, runStates, messages] = await Promise.all([
     thread ? getThreadRun(access, thread.id) : null,
     getThreadRunStates(access, threads.map((row) => row.id)),
+    thread ? withReports(access, thread.id, thread.messages) : [],
   ]);
 
   return (
@@ -39,7 +41,7 @@ export default async function AssistantPage({
         threads={threads.map((row) => ({ id: row.id, title: row.title, run: runStates.get(row.id) ?? null }))}
         run={run}
         threadId={thread?.id ?? null}
-        messages={thread?.messages ?? []}
+        messages={messages}
         projects={options.projects}
         colleagues={options.colleagues}
         webSearchAvailable={Boolean(getEnv().TAVILY_API_KEY)}

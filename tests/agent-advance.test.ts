@@ -34,7 +34,7 @@ const mockCompose = vi.fn(async () => ({
 vi.mock("@/lib/email/service", () => ({ composeEmailDraft: mockCompose, draftEmail: vi.fn() }));
 vi.mock("@/lib/rag/retrieve", () => ({ retrieveChunks: vi.fn(async () => []) }));
 
-const { advanceRun, buildTranscript, readPlan } = await import("@/lib/agent/advance");
+const { advanceRun, buildTranscript, readPlan, typedPages } = await import("@/lib/agent/advance");
 const { MAX_COST_CREDITS, MAX_RUN_STEPS } = await import("@/lib/agent/run-state");
 
 /** Replays replies and records each prompt; `during` runs while "the model" thinks. */
@@ -253,6 +253,34 @@ describe("advanceRun", () => {
     expect(await advanceRun("run-1", 1, { chat })).toBe("stop");
 
     expect(run().state).toBe("done");
+  });
+});
+
+describe("pages the person typed", () => {
+  it("takes only https addresses, without the punctuation after them", () => {
+    expect(typedPages("查下 https://example.com/grant。同 (https://example.com/a), http://example.com/b")).toEqual([
+      "https://example.com/grant",
+      "https://example.com/a",
+    ]);
+  });
+
+  it("are readable only when web search is on", async () => {
+    await newRun({ goal: "Read https://example.com/grant" });
+    const off = model([answer("done")]);
+    await advanceRun("run-1", 0, { chat: off });
+    expect(off.seen[0]).not.toContain("PAGES THE PERSON GAVE");
+
+    db.reset();
+    db.members.add("ws-1/u-1");
+    await db.prisma.user.create({ data: { id: "u-1", email: "r@example.com", name: "R" } });
+    await db.prisma.assistantThread.create({ data: { id: "thread-1", workspaceId: "ws-1", userId: "u-1" } });
+    await newRun({
+      goal: "Read https://example.com/grant",
+      context: { projectId: null, documentIds: [], webSearch: true, language: "en", today: "2026-12-30", timeZone: "Asia/Hong_Kong" },
+    });
+    const on = model([answer("done")]);
+    await advanceRun("run-1", 0, { chat: on });
+    expect(on.seen[0]).toContain("[W1] https://example.com/grant");
   });
 });
 
