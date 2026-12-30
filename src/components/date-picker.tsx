@@ -26,7 +26,7 @@ import { cn, formatDay } from "@/lib/utils";
  * The trigger is the caller's (a pill, a form field): `children` is what it
  * shows. The value is the `YYYY-MM-DD` string a date field has always held, and
  * "" means no date, so the server-facing code does not change. The grid is the
- * Timeline calendar's own (`buildCalendarMonth`) — Monday first, built in UTC —
+ * Timeline calendar's own (`buildCalendarMonth`) — Sunday first, built in UTC —
  * so the two cannot disagree about which day a date lands on.
  *
  * Keyboard: arrows move a day or a week, Home/End the ends of the week,

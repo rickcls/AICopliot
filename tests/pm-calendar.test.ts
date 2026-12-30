@@ -12,9 +12,9 @@ import {
  *
  * Pure, so the cell arithmetic is pinned without a browser. The cases that
  * matter are the ones a naive implementation gets wrong: a month that starts on
- * a Sunday needing six leading cells rather than none, a ragged final week, a
- * deadline drifting into the neighbouring month under a non-UTC offset, and
- * December rolling into January.
+ * a Monday needing one leading cell, a ragged final week, a deadline drifting
+ * into the neighbouring month under a non-UTC offset, and December rolling
+ * into January.
  */
 
 const NOW = new Date("2026-08-04T12:00:00.000Z");
@@ -50,30 +50,30 @@ describe("buildCalendarMonth", () => {
     }
   });
 
-  it("starts every week on Monday", () => {
+  it("starts every week on Sunday", () => {
     const grid = buildCalendarMonth([], AUGUST, NOW);
 
     for (const week of grid.weeks) {
-      expect(week[0].date.getUTCDay()).toBe(1);
-      expect(week[6].date.getUTCDay()).toBe(0);
+      expect(week[0].date.getUTCDay()).toBe(0);
+      expect(week[6].date.getUTCDay()).toBe(6);
     }
   });
 
-  it("pads a Sunday-starting month with a full leading week", () => {
-    // 1 November 2026 is a Sunday, so a Monday-first grid needs six lead cells.
+  it("needs no leading cells when the month already starts on a Sunday", () => {
+    // 1 November 2026 is a Sunday.
     const grid = buildCalendarMonth([], utc(2026, 11, 1), NOW);
-    const lead = grid.weeks[0].filter((cell) => !cell.inMonth);
-
-    expect(lead).toHaveLength(6);
-    expect(grid.weeks[0][6].dayOfMonth).toBe(1);
-  });
-
-  it("needs no leading cells when the month already starts on a Monday", () => {
-    // 1 June 2026 is a Monday.
-    const grid = buildCalendarMonth([], utc(2026, 6, 1), NOW);
 
     expect(grid.weeks[0][0].dayOfMonth).toBe(1);
     expect(grid.weeks[0][0].inMonth).toBe(true);
+  });
+
+  it("pads a Monday-starting month with the preceding Sunday", () => {
+    // 1 June 2026 is a Monday, so a Sunday-first grid needs one lead cell.
+    const grid = buildCalendarMonth([], utc(2026, 6, 1), NOW);
+    const lead = grid.weeks[0].filter((cell) => !cell.inMonth);
+
+    expect(lead).toHaveLength(1);
+    expect(grid.weeks[0][1].dayOfMonth).toBe(1);
   });
 
   it("marks borrowed days from the neighbouring months as out of month", () => {
@@ -154,8 +154,9 @@ describe("buildCalendarMonth", () => {
     const grid = buildCalendarMonth([], AUGUST, NOW);
 
     for (const week of grid.weeks) {
-      expect(week.slice(0, 5).every((cell) => !cell.isWeekend)).toBe(true);
-      expect(week.slice(5).every((cell) => cell.isWeekend)).toBe(true);
+      expect(week[0].isWeekend).toBe(true);
+      expect(week.slice(1, 6).every((cell) => !cell.isWeekend)).toBe(true);
+      expect(week[6].isWeekend).toBe(true);
     }
   });
 });

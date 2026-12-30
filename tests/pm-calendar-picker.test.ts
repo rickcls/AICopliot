@@ -54,11 +54,11 @@ describe("moveCalendarFocus", () => {
     expect(moveCalendarFocus("2026-10-21", "ArrowDown")).toBe("2026-10-28");
   });
 
-  it("takes Home to Monday and End to Sunday", () => {
-    expect(moveCalendarFocus("2026-10-21", "Home")).toBe("2026-10-19");
-    expect(moveCalendarFocus("2026-10-21", "End")).toBe("2026-10-25");
-    expect(moveCalendarFocus("2026-10-19", "Home")).toBe("2026-10-19");
-    expect(moveCalendarFocus("2026-10-25", "End")).toBe("2026-10-25");
+  it("takes Home to Sunday and End to Saturday", () => {
+    expect(moveCalendarFocus("2026-10-21", "Home")).toBe("2026-10-18");
+    expect(moveCalendarFocus("2026-10-21", "End")).toBe("2026-10-24");
+    expect(moveCalendarFocus("2026-10-18", "Home")).toBe("2026-10-18");
+    expect(moveCalendarFocus("2026-10-24", "End")).toBe("2026-10-24");
   });
 
   it("moves a month with page keys", () => {
@@ -73,10 +73,10 @@ describe("moveCalendarFocus", () => {
 });
 
 describe("weekdayLabels", () => {
-  it("starts on Monday and has seven names", () => {
+  it("starts on Sunday and has seven names", () => {
     const labels = weekdayLabels("en-GB");
     expect(labels).toHaveLength(7);
-    expect(labels[0]).toBe("Mon");
-    expect(labels[6]).toBe("Sun");
+    expect(labels[0]).toBe("Sun");
+    expect(labels[6]).toBe("Sat");
   });
 });

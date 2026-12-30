@@ -13,10 +13,11 @@ import { daysBetween, startOfUtcDay } from "./rules";
  */
 
 /**
- * Monday. A project week reads Monday-first, which also keeps the weekend
- * together at the end of the row instead of splitting it across both edges.
+ * Sunday. Hong Kong calendars — and the rest of the product's default locale —
+ * start the week on Sunday, so the grid matches the wall calendar people
+ * already read.
  */
-const WEEK_STARTS_ON = 1;
+const WEEK_STARTS_ON = 0;
 
 const DAYS_PER_WEEK = 7;
 const MS_PER_DAY = 86_400_000;
@@ -221,8 +222,8 @@ export function shiftIsoMonth(iso: string, months: number): string {
 
 /**
  * Where a key moves the focused day in the picker's grid, or null for a key
- * that does not move it. Home and End are the ends of the week (Monday and
- * Sunday), PageUp and PageDown a month.
+ * that does not move it. Home and End are the ends of the week (Sunday and
+ * Saturday), PageUp and PageDown a month.
  */
 export function moveCalendarFocus(iso: string, key: string): string | null {
   const date = parseIsoDay(iso);
@@ -251,11 +252,11 @@ export function moveCalendarFocus(iso: string, key: string): string | null {
   }
 }
 
-/** Monday-first weekday names for the grid header, in the viewer's language. */
+/** Sunday-first weekday names for the grid header, in the viewer's language. */
 export function weekdayLabels(locale = "en-GB"): string[] {
-  // 1 January 2024 is a Monday.
+  // 7 January 2024 is a Sunday.
   return Array.from({ length: DAYS_PER_WEEK }, (_, index) =>
-    new Date(Date.UTC(2024, 0, 1 + index)).toLocaleDateString(locale, {
+    new Date(Date.UTC(2024, 0, 7 + index)).toLocaleDateString(locale, {
       timeZone: "UTC",
       weekday: "short",
     }),

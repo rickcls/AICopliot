@@ -148,7 +148,7 @@ export function TimelineCalendar({ month }: { month: CalendarMonth }) {
                   scope="col"
                   className={cn(
                     "border-r border-sand-200 px-2 py-2 text-xs font-medium text-sand-600 last:border-r-0",
-                    index >= 5 && "text-sand-400",
+                    (index === 0 || index === 6) && "text-sand-400",
                   )}
                 >
                   {label}
