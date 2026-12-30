@@ -178,7 +178,13 @@ function readAskContext(stored: unknown): AskContext | null {
 /** Whether a stored turn had files attached, or looked up outside content. */
 function turnReadOutsideContent(turn: { role: string; steps: unknown; sources: unknown }): boolean {
   if (turn.role !== "assistant") return (readAskContext(turn.sources)?.documents.length ?? 0) > 0;
-  return readsOutsideContent(((turn.steps ?? []) as AssistantStep[]).map((step) => step.tool));
+  // Attached files are read without a tool step, and after a failed turn the
+  // window can hold the answer but not the question that attached them.
+  const cited = (turn.sources ?? []) as PublicSource[];
+  return (
+    cited.some((source) => source.kind === "document") ||
+    readsOutsideContent(((turn.steps ?? []) as AssistantStep[]).map((step) => step.tool))
+  );
 }
 
 function describeInput(input: Record<string, unknown>): string {

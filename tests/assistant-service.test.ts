@@ -485,6 +485,7 @@ describe("runAssistantTurn", () => {
   it.each([
     ["an earlier answer read documents", { role: "assistant", content: "The file says…", steps: [{ tool: "search_documents" }], sources: [] }],
     ["an earlier question had a file attached", { role: "user", content: "What is this?", steps: [], sources: { project: null, documents: [{ id: "d", name: "n" }] } }],
+    ["an earlier answer cited a file without any lookup", { role: "assistant", content: "The file says… [S1]", steps: [], sources: [{ label: "S1", kind: "document" }] }],
   ])("holds a change for Apply when %s", async (_name, turn) => {
     watchApply();
     mockPrisma.assistantMessage.findMany.mockResolvedValueOnce([turn]);
