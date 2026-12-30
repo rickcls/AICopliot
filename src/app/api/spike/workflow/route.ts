@@ -1,20 +1,13 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getRun, start } from "workflow/api";
 import { getWorld } from "workflow/runtime";
 import { spikeWorkflow } from "@/workflows/spike";
 
 /**
- * THROWAWAY spike. Never merge. The repository is public, so starting a run
- * needs a token of which only the hash is here, and production answers 404.
+ * THROWAWAY spike. Never merge. It has no guard of its own: it relies on the
+ * preview sitting behind Vercel Authentication, and production answers 404.
  */
-const TOKEN_HASH = "376f1892e97caaf9606d2e63d0513f75b2a788c712723f5eb4200c50bc643e16";
-
-function refused(request: Request) {
-  if (process.env.VERCEL_ENV === "production") return true;
-  const given = createHash("sha256").update(request.headers.get("x-spike-token") ?? "").digest();
-  return !timingSafeEqual(given, Buffer.from(TOKEN_HASH, "hex"));
-}
+const refused = () => process.env.VERCEL_ENV === "production";
 
 const notFound = () => new NextResponse(null, { status: 404 });
 const clamp = (value: unknown, max: number, fallback: number) =>
@@ -22,14 +15,14 @@ const clamp = (value: unknown, max: number, fallback: number) =>
 const runId = (request: Request) => new URL(request.url).searchParams.get("id") ?? "";
 
 export async function POST(request: Request) {
-  if (refused(request)) return notFound();
+  if (refused()) return notFound();
   const body = (await request.json().catch(() => ({}))) as { steps?: unknown; seconds?: unknown };
   const run = await start(spikeWorkflow, [clamp(body.steps, 6, 1), clamp(body.seconds, 90, 5)]);
   return NextResponse.json({ runId: run.runId, region: process.env.VERCEL_REGION ?? "local" });
 }
 
 export async function GET(request: Request) {
-  if (refused(request)) return notFound();
+  if (refused()) return notFound();
   const id = runId(request);
   const run = getRun(id);
   const status = await run.status;
@@ -43,7 +36,7 @@ export async function GET(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  if (refused(request)) return notFound();
+  if (refused()) return notFound();
   await getRun(runId(request)).cancel();
   return NextResponse.json({ cancelled: true, at: new Date().toISOString() });
 }
